@@ -1053,9 +1053,11 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // The file a local-file click asked to open in that turn's Changes tab.
   const [fileReveal, setFileReveal] = useState<{ turnId: string; path: string; n: number } | null>(null);
   // A Changes read that failed for the turn it was about. The tab shows this
-  // text. It is dropped when that turn is no longer the one on screen, and
-  // when a later read for it succeeds.
-  const [fileError, setFileError] = useState<{ sessionId: string; turnId: string; message: string } | null>(null);
+  // text. It is dropped when that turn is no longer the one on screen, when
+  // that turn's revision advances (a later turn.changed / reload may succeed),
+  // and when a later read for it succeeds. `rev` is the panel revision that
+  // failed, so the same revision still suppresses a duplicate request.
+  const [fileError, setFileError] = useState<{ sessionId: string; turnId: string; message: string; rev: number } | null>(null);
   // One lookup at a time on the turn on screen, so a double click does not
   // open and copy both. A click after the person has moved starts its own
   // read. fileSeq is that read's token: an older read finishes without
@@ -1063,9 +1065,15 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   const fileBusy = useRef(false);
   const fileSeq = useRef(0);
   const fileAt = useRef<{ session: string | null; turn: string | null } | null>(null);
+  const turnPanelRev = (turnId: string | null | undefined) => (turnId ? (turnRev[turnId] ?? 0) + reloadKey : 0);
   useEffect(() => {
-    setFileError((cur) => (cur && (cur.sessionId !== selectedSessionId || cur.turnId !== selectedTurnId) ? null : cur));
-  }, [selectedSessionId, selectedTurnId]);
+    setFileError((cur) => {
+      if (!cur) return null;
+      if (cur.sessionId !== selectedSessionId || cur.turnId !== selectedTurnId) return null;
+      if (cur.rev !== turnPanelRev(selectedTurnId)) return null;
+      return cur;
+    });
+  }, [selectedSessionId, selectedTurnId, turnRev, reloadKey]);
   useEffect(() => {
     if (!panelOpen) setApplyOpen(false);
   }, [panelOpen]);
@@ -1133,10 +1141,12 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         if (mine === fileSeq.current) fileBusy.current = false;
         if (!stillHere()) return;
         // Keep the API's own words. The tab shows them and does not read
-        // again. Copying would say the file was absent when it was not checked.
+        // again for this revision. Copying would say the file was absent when
+        // it was not checked. A later revision (turn.changed, reload) clears
+        // this and the tab may read again.
         const message = err instanceof Error ? err.message : String(err);
         setFileReveal(null);
-        setFileError({ sessionId: turn.sessionId, turnId: turn.id, message });
+        setFileError({ sessionId: turn.sessionId, turnId: turn.id, message, rev: turnPanelRev(turn.id) });
         show();
       }
     );
@@ -2292,7 +2302,11 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         onOpenFile={openTurnFile}
         revealFile={fileReveal}
         changesError={
-          fileError && selectedTurn && fileError.sessionId === selectedTurn.sessionId && fileError.turnId === selectedTurn.id
+          fileError &&
+          selectedTurn &&
+          fileError.sessionId === selectedTurn.sessionId &&
+          fileError.turnId === selectedTurn.id &&
+          fileError.rev === turnPanelRev(selectedTurn.id)
             ? fileError.message
             : undefined
         }

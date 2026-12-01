@@ -839,6 +839,50 @@ describe('A local file link and the Changes tab', () => {
     r.unmount();
   });
 
+  it('a failed Changes lookup is dropped when the turn revision advances, and the tab reads again', async () => {
+    let fail = true;
+    const getTurnChanges = vi.fn(async () => {
+      if (fail) throw new Error('the runner is offline');
+      return many;
+    });
+    const getTurnDiff = vi.fn(async () => fileDiff);
+    const lr = liveReplay(linked, { getTurnDiff, getTurnChanges });
+    const source: typeof lr.source = {
+      ...lr.source,
+      getSessions: async () => withWorkspace(await lr.source.getSessions!()),
+      subscribe: (cb, snap, st) => lr.source.subscribe!(cb, (sessions, c) => snap?.(withWorkspace(sessions), c), st),
+    };
+    const r = await render(<App dataSource={source} />);
+    await flush();
+    await flush();
+    await click(link(r.container, 'the file'));
+    await flush();
+    await flush();
+    expect(r.container.querySelector('.form-error')!.textContent).toBe('the runner is offline');
+    expect(getTurnChanges).toHaveBeenCalledTimes(1);
+    expect(getTurnDiff).not.toHaveBeenCalled();
+    // The runner recovers and the turn's changes move: a later revision must
+    // read again instead of keeping the old error.
+    fail = false;
+    await act(async () => lr.push(ev({ seq: 6, session: 'c1', kind: 'turn.changed', turn: 'T1' })));
+    await flush();
+    await flush();
+    await flush();
+    expect(r.container.querySelector('.form-error')).toBeNull();
+    expect(getTurnChanges.mock.calls.length).toBeGreaterThan(1);
+    expect(getTurnDiff).toHaveBeenCalled();
+    expect(tabOn(r.container)).toBe('Changes');
+    // The revision refresh reloads the list; it does not re-apply the old
+    // file reveal, so the four files start folded.
+    expect(Array.from(r.container.querySelectorAll('details.ch-file code')).map((el) => el.textContent)).toEqual([
+      'a.txt',
+      'b.txt',
+      'c.txt',
+      'lib/a.txt',
+    ]);
+    r.unmount();
+  });
+
   it('the Changes error clears when another turn is selected and when a later lookup succeeds', async () => {
     let fail = true;
     const getTurnChanges = vi.fn(async () => {
