@@ -17,6 +17,16 @@ export const OPENROUTER_EMPTY = 'No models returned. Type a model id.';
 // the service still refuses it.
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
+// The public list is under a megabyte and a few hundred models. Past these
+// the response is not a catalogue we can show: the load fails like any other
+// failed lookup, and the field stays a place to type an id. A name or a
+// price past its own length is one bad row, skipped like any other.
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_MODELS = 5_000;
+const MAX_NAME = 200;
+const MAX_PRICE = 64;
+const LOAD_DEADLINE_MS = 20_000;
+
 export const SUGGESTED_GROUP = 'Suggested';
 export const ALL_MODELS_GROUP = 'All models';
 
@@ -136,9 +146,10 @@ function parseOne(item: unknown): OpenRouterModel | null {
   const context = item.context_length;
   const pricing = item.pricing;
   if (typeof id !== 'string' || !MODEL_ID.test(id)) return null;
-  if (typeof name !== 'string' || !name.trim()) return null;
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > MAX_NAME) return null;
   if (typeof context !== 'number' || !Number.isFinite(context)) return null;
   if (!isRecord(pricing) || typeof pricing.prompt !== 'string' || typeof pricing.completion !== 'string') return null;
+  if (pricing.prompt.length > MAX_PRICE || pricing.completion.length > MAX_PRICE) return null;
   const trimmed = name.trim();
   return {
     id,
@@ -158,6 +169,7 @@ function parseOne(item: unknown): OpenRouterModel | null {
 // it must not be cached as an empty catalogue.
 export function parseOpenRouterBody(body: unknown): OpenRouterModel[] {
   if (!isRecord(body) || !Array.isArray(body.data)) throw new Error(OPENROUTER_LOAD_ERROR);
+  if (body.data.length > MAX_MODELS) throw new Error(OPENROUTER_LOAD_ERROR);
   if (body.data.length === 0) return [];
   const out: OpenRouterModel[] = [];
   for (const item of body.data) {
@@ -202,28 +214,87 @@ export function resetOpenRouterModelsCache(): void {
   cached = null;
 }
 
+// Read at most MAX_BODY_BYTES, then stop. The rest is never decoded.
+async function readBounded(res: Response, signal: AbortSignal): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const text = await res.text();
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw new Error(OPENROUTER_LOAD_ERROR);
+    return text;
+  }
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    if (signal.aborted) {
+      await reader.cancel().catch(() => undefined);
+      throw isAbortError(signal.reason) ? signal.reason : abortError();
+    }
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(OPENROUTER_LOAD_ERROR);
+    }
+    parts.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    buf.set(part, at);
+    at += part.byteLength;
+  }
+  return new TextDecoder().decode(buf);
+}
+
 async function fetchModels(signal: AbortSignal): Promise<OpenRouterModel[]> {
-  let res: Response;
+  // The caller's abort and a deadline share one signal, so a hung catalogue
+  // ends as a failed load. Closing the dialog still aborts, and that stays
+  // an abort rather than the load error. The bound is checked before the
+  // body is decoded.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), LOAD_DEADLINE_MS);
+  const stopCaller = () => deadline.abort();
+  if (signal.aborted) deadline.abort();
+  else signal.addEventListener('abort', stopCaller, { once: true });
   try {
-    res = await fetch(OPENROUTER_MODELS_URL, {
-      method: 'GET',
-      signal,
-      credentials: 'omit',
-      headers: { Accept: 'application/json' },
-    });
-  } catch (err) {
-    if (isAbortError(err)) throw err;
-    throw new Error(OPENROUTER_LOAD_ERROR);
+    let res: Response;
+    try {
+      res = await fetch(OPENROUTER_MODELS_URL, {
+        method: 'GET',
+        signal: deadline.signal,
+        credentials: 'omit',
+        headers: { Accept: 'application/json' },
+      });
+    } catch (err) {
+      if (signal.aborted) throw isAbortError(err) ? err : abortError();
+      if (deadline.signal.aborted) throw new Error(OPENROUTER_LOAD_ERROR);
+      if (isAbortError(err)) throw err;
+      throw new Error(OPENROUTER_LOAD_ERROR);
+    }
+    if (!res.ok) throw new Error(OPENROUTER_LOAD_ERROR);
+    let text: string;
+    try {
+      text = await readBounded(res, deadline.signal);
+    } catch (err) {
+      if (signal.aborted) throw isAbortError(err) ? err : abortError();
+      if (err instanceof Error && err.message === OPENROUTER_LOAD_ERROR) throw err;
+      if (deadline.signal.aborted) throw new Error(OPENROUTER_LOAD_ERROR);
+      if (isAbortError(err)) throw err;
+      throw new Error(OPENROUTER_LOAD_ERROR);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new Error(OPENROUTER_LOAD_ERROR);
+    }
+    return parseOpenRouterBody(body);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stopCaller);
   }
-  if (!res.ok) throw new Error(OPENROUTER_LOAD_ERROR);
-  let body: unknown;
-  try {
-    body = await res.json();
-  } catch (err) {
-    if (isAbortError(err)) throw err;
-    throw new Error(OPENROUTER_LOAD_ERROR);
-  }
-  return parseOpenRouterBody(body);
 }
 
 function listen(

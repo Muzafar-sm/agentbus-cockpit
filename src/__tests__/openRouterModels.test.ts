@@ -116,6 +116,14 @@ describe('names, providers and ids', () => {
     expect(parseOpenRouterBody({ data: [flash, { id: 'not a model' }, null] }).map((m) => m.id)).toEqual([flash.id]);
     expect(() => parseOpenRouterBody({ data: [{ id: 'not a model' }, { no: true }] })).toThrow(OPENROUTER_LOAD_ERROR);
     expect(OPENROUTER_EMPTY).toBe('No models returned. Type a model id.');
+    const longName = 'n'.repeat(201);
+    expect(parseOpenRouterBody({ data: [flash, { ...flash, id: 'openai/long', name: longName }] }).map((m) => m.id)).toEqual([flash.id]);
+    const longPrice = '1'.repeat(65);
+    expect(
+      parseOpenRouterBody({ data: [{ ...flash, id: 'openai/pricey', pricing: { prompt: longPrice, completion: '0' } }, grok] }).map((m) => m.id),
+    ).toEqual([grok.id]);
+    const many = Array.from({ length: 5001 }, (_, i) => ({ ...flash, id: `openai/m${i}` }));
+    expect(() => parseOpenRouterBody({ data: many })).toThrow(OPENROUTER_LOAD_ERROR);
   });
 });
 
@@ -253,5 +261,47 @@ describe('loadOpenRouterModels', () => {
     await expect(loadOpenRouterModels()).rejects.toThrow(OPENROUTER_LOAD_ERROR);
     await expect(loadOpenRouterModels().then((ms) => ms.map((m) => m.id))).resolves.toEqual([flash.id]);
     expect(calls).toBe(2);
+  });
+
+  it('refuses a body past the size bound before decoding it, and does not cache that failure', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) return new Response('x'.repeat(8 * 1024 * 1024 + 1), { status: 200 });
+        return json({ data: [flash] });
+      }),
+    );
+    await expect(loadOpenRouterModels()).rejects.toThrow(OPENROUTER_LOAD_ERROR);
+    await expect(loadOpenRouterModels().then((ms) => ms.map((m) => m.id))).resolves.toEqual([flash.id]);
+    expect(calls).toBe(2);
+  });
+
+  it('a catalogue that does not answer in time is a failed load, and the next call tries again', async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string, init?: RequestInit) => {
+          calls += 1;
+          if (calls === 1) {
+            return new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+            });
+          }
+          return Promise.resolve(json({ data: [flash] }));
+        }),
+      );
+      const pending = loadOpenRouterModels();
+      const failed = expect(pending).rejects.toThrow(OPENROUTER_LOAD_ERROR);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await failed;
+      await expect(loadOpenRouterModels().then((ms) => ms.map((m) => m.id))).resolves.toEqual([flash.id]);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
