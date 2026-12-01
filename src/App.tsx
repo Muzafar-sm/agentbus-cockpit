@@ -1084,7 +1084,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     const here = { session: selectedSessionRef.current, turn: selectedTurnRef.current };
     const samePlace = fileAt.current != null && fileAt.current.session === here.session && fileAt.current.turn === here.turn;
     if (fileBusy.current && samePlace) return;
-    const load = dataSource.getTurnChanges;
+    const load = dataSource.getTurnChanges?.bind(dataSource);
     const want = fileKey(file.path, base);
     const direct = allSessionsRef.current?.find((s) => s.id === turn.sessionId)?.sandbox === false;
     if (direct || !load || !dataSource.getTurnDiff || !want) {
