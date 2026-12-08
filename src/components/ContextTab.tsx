@@ -53,13 +53,13 @@ function keep(load: LoadContext, key: string, ctx: CallContext) {
 
 type Read = { ctx?: CallContext; error?: string; loading?: boolean };
 
-const bytes = (n: number) => `${n.toLocaleString()} B`;
+const bytes = (n: number) => `${n.toLocaleString('en-US')} B`;
 const TOK_TITLE = "The service's estimate (bytes ÷ 2.66), not the model's own count. The exact count of the whole call is Tokens above.";
 
 const Tok: React.FC<{ n: number | null | undefined }> = ({ n }) =>
   typeof n === 'number' ? (
     <span className="ctx-tok" title={TOK_TITLE}>
-      ≈{Math.round(n).toLocaleString()} tok
+      ≈{Math.round(n).toLocaleString('en-US')} tok
     </span>
   ) : null;
 
@@ -123,8 +123,8 @@ export const LongText: React.FC<{ text: string }> = ({ text }) => {
       {rest > 0 && (
         <button className="ctx-more" onClick={() => setShown((s) => Math.min(text.length, s + PAGE_CHARS))}>
           {rest > PAGE_CHARS
-            ? `Show ${PAGE_CHARS.toLocaleString()} more chars (${rest.toLocaleString()} left)`
-            : `Show the rest (${rest.toLocaleString()} chars)`}
+            ? `Show ${PAGE_CHARS.toLocaleString('en-US')} more chars (${rest.toLocaleString('en-US')} left)`
+            : `Show the rest (${rest.toLocaleString('en-US')} chars)`}
         </button>
       )}
     </>
@@ -141,7 +141,7 @@ const BlockView: React.FC<{ b: Block; open: boolean }> = ({ b, open }) => (
   <Fold
     className={b.claudeCode ? 'cc' : ''}
     title={blockTitle(b)}
-    meta={<span>{b.note ?? `${b.text.length.toLocaleString()} chars`}</span>}
+    meta={<span>{b.note ?? `${b.text.length.toLocaleString('en-US')} chars`}</span>}
     defaultOpen={open}
   >
     {() => <LongText text={b.text} />}
@@ -205,7 +205,7 @@ const ToolsItemBody: React.FC<BodyProps> = ({ piece, need, full, ask, callSize }
       {leaves.map((t, i) => {
         const text = JSON.stringify(t.json, null, 2);
         return (
-          <Fold key={i} title={t.name} meta={<span>{text.length.toLocaleString()} chars</span>}>
+          <Fold key={i} title={t.name} meta={<span>{text.length.toLocaleString('en-US')} chars</span>}>
             {() => <LongText text={text} />}
           </Fold>
         );
