@@ -1381,6 +1381,13 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       }
     );
   };
+  // Stable identity: a new function each App render would defeat TurnBlock's
+  // memo and re-render every reply on each stream event of the running turn.
+  const openTurnFileRef = useRef(openTurnFile);
+  openTurnFileRef.current = openTurnFile;
+  const onOpenFile = useCallback((turn: Turn, base: FileBase, file: FileClick) => {
+    openTurnFileRef.current(turn, base, file);
+  }, []);
   // The turn panel's Context tab: a turn's context size and parts, and the
   // session's growth.
   const loadTurnContext = useCallback((sessionId: string, turnId: string) => dataSource.getTurnContext!(sessionId, turnId), [dataSource]);
@@ -2552,7 +2559,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           live={dataSource.subscribe ? liveTurns[sessionView.id] : undefined}
           selectedTurn={selectedTurn}
           onSelectTurn={clickTurn}
-          onOpenFile={openTurnFile}
+          onOpenFile={onOpenFile}
           level={shownLevel}
           panelOpen={panelOpen}
           agentName={nameOf(sessionView.agent)}
@@ -2693,7 +2700,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         onSelectTurn={selectTurnLevel}
         onSelectCall={selectCall}
         onOpenEvent={openEvent}
-        onOpenFile={openTurnFile}
+        onOpenFile={onOpenFile}
         revealFile={fileReveal}
         changesError={
           fileError &&
