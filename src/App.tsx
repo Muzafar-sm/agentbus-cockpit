@@ -35,7 +35,6 @@ import { runningAsks, startedByPerson, workTree } from './data/tree';
 import { turnAtWork } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
-import { loadOpenRouterModels } from './data/openRouterModels';
 import { QueueSource } from './data/jobs';
 import { useQueue } from './data/useJobs';
 import { useCommands } from './data/commands';
@@ -1882,7 +1881,6 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       updateAgent={(id, f) => dataSource.updateAgent!(id, f)}
       subscriptions={keysApi}
       loadModels={dataSource.getModels ? loadModels : undefined}
-      loadOpenRouterModels={loadOpenRouterModels}
       edit={agentsDialog.edit}
       stale={agentsDialog.stale}
       machines={runners.runners ?? undefined}
