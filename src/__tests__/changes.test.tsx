@@ -822,6 +822,86 @@ describe('A local file link and the Changes tab', () => {
     r.unmount();
   });
 
+  it('a lookup does not replace Events chosen on the same turn while it was reading', async () => {
+    const { lands, getTurnChanges } = heldChanges();
+    const r = await mount(linked, { getTurnDiff: async () => fileDiff, getTurnChanges });
+    await click(r.container.querySelector('#convo .tb'));
+    await flush();
+    expect(panelOpen(r.container)).toBe(true);
+    expect(tabOn(r.container)).toBe('Result');
+    await click(link(r.container, 'the file'));
+    expect(getTurnChanges).toHaveBeenCalledTimes(1);
+    const events = Array.from(r.container.querySelectorAll('#d-tabs .tab')).find((t) => t.textContent === 'Events');
+    await click(events);
+    expect(tabOn(r.container)).toBe('Events');
+    await act(async () => lands[0](many));
+    await flush();
+    await flush();
+    expect(tabOn(r.container)).toBe('Events');
+    expect(r.container.querySelector('details.ch-file')).toBeNull();
+    expect(getTurnChanges).toHaveBeenCalledTimes(1);
+    r.unmount();
+  });
+
+  it('a lookup does not reopen the panel after it was closed while reading', async () => {
+    const { lands, getTurnChanges } = heldChanges();
+    const r = await mount(linked, { getTurnDiff: async () => fileDiff, getTurnChanges });
+    await click(r.container.querySelector('#convo .tb'));
+    await flush();
+    expect(panelOpen(r.container)).toBe(true);
+    await click(link(r.container, 'the file'));
+    expect(getTurnChanges).toHaveBeenCalledTimes(1);
+    await click(r.container.querySelector('#p-head .p-close'));
+    await flush();
+    expect(panelOpen(r.container)).toBe(false);
+    await act(async () => lands[0](many));
+    await flush();
+    await flush();
+    expect(panelOpen(r.container)).toBe(false);
+    expect(getTurnChanges).toHaveBeenCalledTimes(1);
+    r.unmount();
+  });
+
+  it('a second file click at the same turn replaces a still-pending first lookup', async () => {
+    const turns = [
+      ev({ seq: 1, session: 'c1', kind: 'session.registered', agent: 'claude', folder: '/w' }),
+      ev({ seq: 2, session: 'c1', kind: 'turn.started', turn: 'T1', exchange: 'x1', folder: '/w', text: 'edit files' }),
+      ev({ seq: 3, session: 'c1', kind: 'model.requested', turn: 'T1', exchange: 'x1' }),
+      ev({
+        seq: 4,
+        session: 'c1',
+        kind: 'model.responded',
+        turn: 'T1',
+        exchange: 'x1',
+        status: 200,
+        text: 'See [alpha](/w/a.txt:6) and [beta](/w/b.txt).',
+      }),
+      ev({ seq: 5, session: 'c1', kind: 'turn.completed', turn: 'T1', exchange: 'x1', outcome: 'finished' }),
+    ];
+    const { lands, getTurnChanges } = heldChanges();
+    const r = await mount(turns, { getTurnDiff: async () => fileDiff, getTurnChanges });
+    await click(link(r.container, 'alpha'));
+    expect(getTurnChanges).toHaveBeenCalledTimes(1);
+    await click(link(r.container, 'beta'));
+    expect(getTurnChanges).toHaveBeenCalledTimes(2);
+    await act(async () => lands[1](many));
+    await flush();
+    await flush();
+    if (lands[2]) {
+      await act(async () => lands[2](many));
+      await flush();
+      await flush();
+    }
+    expect(tabOn(r.container)).toBe('Changes');
+    expect(opened(r.container)).toContain('b.txt');
+    await act(async () => lands[0](many));
+    await flush();
+    await flush();
+    expect(opened(r.container)).toContain('b.txt');
+    expect(opened(r.container)).not.toContain('a.txt');
+    r.unmount();
+  });
+
   it('a failed Changes lookup shows the API error and does not read again', async () => {
     const getTurnChanges = vi.fn(async () => {
       throw new Error('the runner is offline');
@@ -959,6 +1039,63 @@ describe("A turn's Changes tab", () => {
     expect(loadChanges).toHaveBeenCalledWith(2);
     expect(paths()).toEqual(['a.txt', 'y.txt', 'z.txt']);
     expect(button(r.container, 'Load more')).toBeUndefined();
+    r.unmount();
+  });
+
+  it('does not page for reveal while the first page is being re-read after a lookup error clears', async () => {
+    const pageOld: TurnChangesPage = {
+      count: 5,
+      changes: [{ path: 'zzz.txt', change: 'added', size: 1 }],
+      next_before: 1,
+    };
+    const pageNew: TurnChangesPage = {
+      count: 5,
+      changes: [
+        { path: 'zzz.txt', change: 'added', size: 1 },
+        { path: 'a.txt', change: 'modified', size: 4, diff: A_DIFF },
+      ],
+      next_before: null,
+    };
+    let landFirst: ((p: TurnChangesPage) => void) | null = null;
+    let firstPages = 0;
+    const loadChanges = vi.fn((before?: number) => {
+      if (before != null) return Promise.resolve({ count: 5, changes: [{ path: 'a.txt', change: 'modified', size: 4, diff: A_DIFF }], next_before: null });
+      firstPages++;
+      if (firstPages === 1) return Promise.resolve(pageOld);
+      return new Promise<TurnChangesPage>((res) => (landFirst = res));
+    });
+    const big: TurnDiff = { ...diff, files: { isolated: true, count: 5 } };
+    const el = (opts: { lookupError?: string; reveal?: { path: string; n: number } }) => (
+      <TurnChangesTab turnId="T1" loadDiff={async () => big} loadChanges={loadChanges} lookupError={opts.lookupError} reveal={opts.reveal} />
+    );
+    const r = await render(el({}));
+    await flush();
+    expect(loadChanges).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      r.root.render(el({ lookupError: 'the runner is offline', reveal: { path: 'a.txt', n: 1 } }));
+    });
+    await flush();
+    const callsBefore = loadChanges.mock.calls.length;
+    await act(async () => {
+      r.root.render(el({ reveal: { path: 'a.txt', n: 1 } }));
+    });
+    const started = loadChanges.mock.calls.slice(callsBefore);
+    // Only the first-page refresh may start; reveal must not page the retained cursor yet.
+    expect(started.some((c) => c[0] != null)).toBe(false);
+    expect(started.filter((c) => c[0] == null)).toHaveLength(1);
+    await act(async () => {
+      landFirst!(pageNew);
+      await Promise.resolve();
+    });
+    await flush();
+    await flush();
+    const openedPaths = Array.from(r.container.querySelectorAll('details.ch-file'))
+      .filter((el) => (el as HTMLDetailsElement).open)
+      .map((el) => el.querySelector('code')!.textContent!);
+    // Few files start open; the reveal must include a.txt, and must not have
+    // paged the retained cursor while the first page was still in flight.
+    expect(openedPaths).toContain('a.txt');
+    expect(loadChanges.mock.calls.some((c) => c[0] != null)).toBe(false);
     r.unmount();
   });
 

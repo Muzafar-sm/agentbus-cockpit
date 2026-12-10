@@ -1017,8 +1017,8 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // caller may pass new ones on each of its renders; these call the latest,
   // so a caller's render that leaves the turns as they were renders none of
   // them again. One the caller does not give stays absent.
-  const latest = useRef({ onSelectTurn, onOpenSession, onStopAsked });
-  latest.current = { onSelectTurn, onOpenSession, onStopAsked };
+  const latest = useRef({ onSelectTurn, onOpenSession, onStopAsked, onOpenFile });
+  latest.current = { onSelectTurn, onOpenSession, onStopAsked, onOpenFile };
   const selectTurn = useCallback((t: Turn) => latest.current.onSelectTurn(t), []);
   const openSessionOf = useCallback((id: string) => latest.current.onOpenSession?.(id), []);
   const stopAsked = useCallback(
@@ -1029,6 +1029,10 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   // latest stop (set below, once it is defined).
   const stopRef = useRef<() => Promise<void>>(async () => {});
   const stopLast = useCallback(() => stopRef.current(), []);
+  const openFileOf = useCallback(
+    (turn: Turn, base: FileBase, file: FileClick) => latest.current.onOpenFile?.(turn, base, file),
+    []
+  );
   const scrollToEnd = () => {
     const el = msgsRef.current;
     if (!el) return;
@@ -1889,7 +1893,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
                   onStopAsked={onStopAsked ? stopAsked : undefined}
                   onStopTurn={canStop && turn.id === stopTarget?.id ? stopLast : undefined}
                   replyAsk={facts?.ask}
-                  onOpenFile={onOpenFile}
+                  onOpenFile={onOpenFile ? openFileOf : undefined}
                   register={registerTurn}
                 />
                 {placed.get(ti)?.map((r) => <ShellEntry key={r.id} run={r} />)}
