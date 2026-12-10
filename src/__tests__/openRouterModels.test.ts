@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { ALL_MODELS_GROUP, filterModelRows, modelMatches, orderModels, SUGGESTED_GROUP } from '../data/openRouterModels';
 import type { ModelOption } from '../types';

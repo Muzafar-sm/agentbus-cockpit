@@ -276,9 +276,12 @@ describe('Combo, Switch and Button', () => {
     // Menu first paints at the stylesheet 40rem cap, then lowers maxHeight to
     // the space below the field. Reveal must wait for that final height.
     const scrolled = vi.fn();
+    const heightAtScroll: number[] = [];
     const hadScroll = 'scrollIntoView' in HTMLElement.prototype && typeof HTMLElement.prototype.scrollIntoView === 'function';
     if (!hadScroll) HTMLElement.prototype.scrollIntoView = () => undefined;
     const intoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+      const list = menu();
+      if (list) heightAtScroll.push(Number.parseFloat((list as HTMLElement).style.maxHeight));
       scrolled(this);
     });
     const many = Array.from({ length: 40 }, (_, i) => ({
@@ -304,6 +307,7 @@ describe('Combo, Switch and Button', () => {
       await key(input, 'Escape');
       expect(menu()).toBeNull();
       scrolled.mockClear();
+      heightAtScroll.length = 0;
       await key(input, 'ArrowUp');
       const list = menu()!;
       expect(list).not.toBeNull();
@@ -312,6 +316,9 @@ describe('Combo, Switch and Button', () => {
       expect(menu()!.querySelector('.act')!.getAttribute('data-value')).toBe('m39');
       expect(scrolled).toHaveBeenCalled();
       expect(scrolled).toHaveBeenCalledWith(menu()!.querySelector('[data-value="m39"]'));
+      // Reveal ran only after the constrained maxHeight was already applied.
+      expect(heightAtScroll.length).toBeGreaterThan(0);
+      expect(heightAtScroll.every((h) => h < 200)).toBe(true);
     } finally {
       intoView.mockRestore();
       if (!hadScroll) delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, Combo, ComboChoice, FieldLabel, Seg, Select } from "./Controls";
 import { Dialog, DialogActions } from "./Dialog";
 import { Loading, Notice } from "./Notice";
@@ -201,28 +201,35 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   const [modelsBusy, setModelsBusy] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const modelsFor = form ? `${form.harness} ${form.access}` : "";
+  // Ownership for every models request (effect load or Refresh). A later
+  // harness/access change or a newer refresh takes the token so an outdated
+  // reply cannot write the list, clear the current error, or drop Loading.
+  const modelsSeq = useRef(0);
   const readModels = (refresh: boolean) => {
     if (!loadModels || !form?.harness || !form.access) return () => undefined;
-    let active = true;
     const [h, a] = [form.harness, form.access];
+    const mine = ++modelsSeq.current;
+    const stillMine = () => mine === modelsSeq.current;
     setModelsBusy(true);
     setModelsError(null);
     loadModels(h, a, refresh)
       .then(
         (l) => {
-          if (!active) return;
+          if (!stillMine()) return;
           setModels(l);
           setModelsError(null);
         },
         (err: Error) => {
-          if (!active) return;
-          // A refresh that fails keeps the list already shown.
+          if (!stillMine()) return;
+          // A refresh that fails keeps the list already shown. Keep the API's words.
           setModelsError(err.message);
         },
       )
-      .finally(() => active && setModelsBusy(false));
+      .finally(() => {
+        if (stillMine()) setModelsBusy(false);
+      });
     return () => {
-      active = false;
+      if (stillMine()) modelsSeq.current++;
     };
   };
   useEffect(() => {

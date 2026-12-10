@@ -81,12 +81,19 @@ const Menu: React.FC<{
         maxHeight: Math.max(120, (up ? r.top : below) - 16),
       });
     };
+    // Menu-internal scrolling must not re-place: a new pos object would
+    // re-run the reveal effect and yank the active row back into view.
+    const onScroll = (e: Event) => {
+      const t = e.target;
+      if (t instanceof Node && menuRef.current?.contains(t)) return;
+      place();
+    };
     place();
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [anchor, align, menuRef, wrap]);
   // One reveal path: after placement (pos) has left the hidden first frame,
