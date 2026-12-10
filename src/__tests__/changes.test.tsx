@@ -614,6 +614,43 @@ describe('A local file link and the Changes tab', () => {
     }
   });
 
+  it('reveals a file under StrictMode when the reveal request is consumed after open', async () => {
+    const { StrictMode, useCallback, useState } = await import('react');
+    const page: TurnChangesPage = {
+      count: 4,
+      changes: [
+        { path: 'zzz.txt', change: 'added', size: 1 },
+        { path: 'b.txt', change: 'added', size: 1 },
+        { path: 'c.txt', change: 'added', size: 1 },
+        { path: 'a.txt', change: 'modified', size: 4, diff: A_DIFF },
+      ],
+      next_before: null,
+    };
+    const Host = () => {
+      const [reveal, setReveal] = useState<{ path: string; n: number } | undefined>({ path: 'a.txt', n: 1 });
+      const onRevealDone = useCallback(() => setReveal(undefined), []);
+      return (
+        <TurnChangesTab
+          turnId="T1"
+          loadDiff={async () => ({ ...diff, files: { isolated: true, count: 4 } })}
+          loadChanges={async () => page}
+          reveal={reveal}
+          onRevealDone={onRevealDone}
+        />
+      );
+    };
+    const r = await render(
+      <StrictMode>
+        <Host />
+      </StrictMode>,
+    );
+    await flush();
+    await flush();
+    await flush();
+    expect(opened(r.container)).toEqual(['a.txt']);
+    r.unmount();
+  });
+
   it('opens a file that is on a later changes page', async () => {
     const page1: TurnChangesPage = {
       count: 5,
