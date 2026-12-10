@@ -225,6 +225,11 @@ export const TurnChangesTab: React.FC<{
   // A generation guards every async read: it is bumped on each turn change,
   // so a response for an earlier turn (an in-flight Load more, say) is ignored.
   const gen = useRef(0);
+  // True while the first page of the current generation is being read. The
+  // reveal paging effect reads the prior render's `reading` flag, so it can
+  // still start in the same commit that begins a first-page refresh; this ref
+  // is set synchronously when that refresh starts and blocks that race.
+  const firstPending = useRef(false);
   // Cursors already requested while looking for `reveal`, so a next_before
   // that does not advance cannot page forever. Cleared when the first page
   // is replaced (a new turn, or rev).
@@ -235,10 +240,12 @@ export const TurnChangesTab: React.FC<{
     setLoadingMore(false);
     // The failure is already known. Reading here would only fetch it again.
     if (lookupError) {
+      firstPending.current = false;
       setReading(false);
       return;
     }
     setReading(true);
+    firstPending.current = true;
     // The shown diff and changes are left in place until the new read lands,
     // so a re-read for the same turn (rev bumped) does not flash Loading. A
     // new turn's old data is gated out by its turn id in the render below, so
@@ -246,6 +253,7 @@ export const TurnChangesTab: React.FC<{
     Promise.all([diffRef.current(), changesRef.current ? changesRef.current() : Promise.resolve(null)]).then(
       ([d, page]) => {
         if (mine !== gen.current) return;
+        firstPending.current = false;
         paged.current = { key: '', seen: new Set() };
         setDiff({ turn: turnId, d });
         setChanges(
@@ -258,6 +266,7 @@ export const TurnChangesTab: React.FC<{
       },
       (err) => {
         if (mine !== gen.current) return;
+        firstPending.current = false;
         setError({ turn: turnId, msg: (err as Error).message });
         setReading(false);
       }
@@ -271,7 +280,7 @@ export const TurnChangesTab: React.FC<{
   // its cursor is the one this follows.
   useEffect(() => {
     const want = reveal?.path;
-    if (lookupError || !want || !ch || reading || loadingMore || !changesRef.current) return;
+    if (lookupError || !want || !ch || reading || loadingMore || firstPending.current || !changesRef.current) return;
     if (ch.files.some((file) => file.path === want)) return;
     if (ch.nextBefore == null) return;
     const key = `${turnId}:${reveal?.n ?? 0}`;

@@ -314,11 +314,18 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   const [panelOpen, setPanelOpen] = useState(false);
   const panelOpenRef = useRef(false);
   panelOpenRef.current = panelOpen;
+  // Advances when the person changes tab, level, or closes the panel, so a
+  // file lookup that began earlier cannot reopen Changes over that choice.
+  const fileNav = useRef(0);
+  const bumpFileNav = () => {
+    fileNav.current++;
+  };
   // Set by the turn panel: collapses its open row, if any, and says so.
   const panelEscRef = useRef<(() => boolean) | null>(null);
   // Leaving the turn level drops the event selection, so coming back opens
   // the turn as it was rather than jumping to an old event.
   const selectSessionLevel = () => {
+    bumpFileNav();
     setLevel('session');
     setSelection(null);
   };
@@ -331,10 +338,12 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     selectSessionLevel();
   };
   const selectTurnLevel = (turn: Turn) => {
+    bumpFileNav();
     setSelectedTurnId(turn.id);
     setLevel('turn');
   };
   const selectCall = (turn: Turn, callId: string) => {
+    bumpFileNav();
     setSelectedTurnId(turn.id);
     setSelectedCallId(callId);
     setLevel('call');
@@ -352,7 +361,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   };
   // Which column a narrow screen shows, and its moves (src/columns.ts).
   const columns = useColumns(panelOpen, setPanelOpen);
-  const closePanel = () => columns.back('turn');
+  const closePanel = () => {
+    bumpFileNav();
+    columns.back('turn');
+  };
   const closePanelRef = useRef(closePanel);
   closePanelRef.current = closePanel;
   // The Agents column is a menu on a narrow screen: open or not.
@@ -1049,7 +1061,17 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   const [applyOpen, setApplyOpen] = useState(false);
   // The turn panel's chosen tabs, kept here so they outlive the panel while
   // the apply preview takes its place.
-  const panelTabs = usePanelTabs();
+  const panelTabsState = usePanelTabs();
+  // Tab changes bump the file-lookup navigation token so a pending lookup
+  // cannot replace a tab the person chose while it was reading. The lookup's
+  // own show() also goes through this after stillHere has already passed.
+  const panelTabs = {
+    ...panelTabsState,
+    setTurnTab: (tab: Parameters<typeof panelTabsState.setTurnTab>[0]) => {
+      bumpFileNav();
+      panelTabsState.setTurnTab(tab);
+    },
+  };
   // The file a local-file click asked to open in that turn's Changes tab.
   const [fileReveal, setFileReveal] = useState<{ turnId: string; path: string; n: number } | null>(null);
   // A Changes read that failed for the turn it was about. The tab shows this
@@ -1058,13 +1080,13 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // and when a later read for it succeeds. `rev` is the panel revision that
   // failed, so the same revision still suppresses a duplicate request.
   const [fileError, setFileError] = useState<{ sessionId: string; turnId: string; message: string; rev: number } | null>(null);
-  // One lookup at a time on the turn on screen, so a double click does not
-  // open and copy both. A click after the person has moved starts its own
-  // read. fileSeq is that read's token: an older read finishes without
-  // touching the newer one, and without leaving the flag set.
+  // One lookup at a time per target, so a double click on the same file does
+  // not open and copy both. A click on a different file, or after the person
+  // has moved, starts its own read and takes the token so the older result
+  // cannot land afterward. fileSeq is that read's token.
   const fileBusy = useRef(false);
   const fileSeq = useRef(0);
-  const fileAt = useRef<{ session: string | null; turn: string | null } | null>(null);
+  const fileAt = useRef<{ session: string | null; turn: string | null; clickTurn: string; file: string } | null>(null);
   const turnPanelRev = (turnId: string | null | undefined) => (turnId ? (turnRev[turnId] ?? 0) + reloadKey : 0);
   useEffect(() => {
     setFileError((cur) => {
@@ -1090,22 +1112,34 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // the file: the click copies the path and does not open the panel.
   const openTurnFile = (turn: Turn, base: FileBase, file: FileClick) => {
     const here = { session: selectedSessionRef.current, turn: selectedTurnRef.current };
-    const samePlace = fileAt.current != null && fileAt.current.session === here.session && fileAt.current.turn === here.turn;
-    if (fileBusy.current && samePlace) return;
     const load = dataSource.getTurnChanges?.bind(dataSource);
     const want = fileKey(file.path, base);
+    const sameTarget =
+      fileAt.current != null &&
+      fileAt.current.session === here.session &&
+      fileAt.current.turn === here.turn &&
+      fileAt.current.clickTurn === turn.id &&
+      fileAt.current.file === want;
+    if (fileBusy.current && sameTarget) return;
     const direct = allSessionsRef.current?.find((s) => s.id === turn.sessionId)?.sandbox === false;
     if (direct || !load || !dataSource.getTurnDiff || !want) {
       copyText(file.full);
       return;
     }
     const mine = ++fileSeq.current;
+    const nav = fileNav.current;
     fileBusy.current = true;
-    fileAt.current = here;
-    // The session and turn on screen when this read started, and this read's
-    // own token. A newer click takes the token. A slow read then cannot put
-    // an old turn back on screen or change a tab the person has since chosen.
-    const stillHere = () => mine === fileSeq.current && selectedSessionRef.current === here.session && selectedTurnRef.current === here.turn;
+    fileAt.current = { ...here, clickTurn: turn.id, file: want };
+    // The session and turn on screen when this read started, this read's own
+    // token, and the navigation token. A newer click takes the read token. A
+    // later tab, level, or panel-close advances navigation. A slow read then
+    // cannot put an old turn back on screen or change a tab the person has
+    // since chosen.
+    const stillHere = () =>
+      mine === fileSeq.current &&
+      nav === fileNav.current &&
+      selectedSessionRef.current === here.session &&
+      selectedTurnRef.current === here.turn;
     const show = () => {
       selectTurnLevel(turn);
       setApplyOpen(false);
