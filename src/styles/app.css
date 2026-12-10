@@ -561,13 +561,14 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 
 /* The right panel is closed until a turn or a call is picked, and the chat takes the width. */
 .panel-slot { display: contents; }
-/* Clipboard refused a path copy: selectable path + Copy, outside the flex columns. */
+/* Clipboard refused a path copy: selectable path + Copy, outside the flex columns.
+   Above the 901–1200px panel (50) and scrim (49); below modal dialogs (70). */
 .path-copy-fallback {
   position: fixed;
   bottom: 1rem;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 30;
+  z-index: 55;
   max-width: min(40rem, calc(100vw - 2rem));
 }
 .path-copy-fallback code { user-select: all; word-break: break-all; }

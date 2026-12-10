@@ -46,7 +46,14 @@ export function turnTooBig(truncated: boolean | undefined, sessionTooBig?: boole
 // One changed file: its path, kind and line counts, and its diff, which
 // scrolls sideways in its own box. A file the person changed since is
 // marked: an apply would refuse it.
-export const FileChange: React.FC<{ file: ChangedFile; open: boolean; conflict?: string; reveal?: number }> = ({ file: f, open, conflict, reveal }) => {
+export const FileChange: React.FC<{
+  file: ChangedFile;
+  open: boolean;
+  conflict?: string;
+  reveal?: number;
+  // Told after this row has been opened for a reveal request.
+  onRevealed?: () => void;
+}> = ({ file: f, open, conflict, reveal, onRevealed }) => {
   const lines = f.diff ? f.diff.replace(/\n$/, '').split('\n') : [];
   const kinds = lineKinds(lines);
   const added = f.added ?? kinds.filter((k) => k === 'add').length;
@@ -61,7 +68,8 @@ export const FileChange: React.FC<{ file: ChangedFile; open: boolean; conflict?:
     if (reveal === undefined) return;
     setOpened(true);
     ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [reveal]);
+    onRevealed?.();
+  }, [reveal, onRevealed]);
   return (
     <details
       ref={ref}
@@ -120,7 +128,8 @@ const FileList: React.FC<{
   // A file a click asked to open. `n` changes on each click, including a
   // second click on the same path.
   reveal?: { path: string; n: number };
-}> = ({ files, truncated, diffsCut, conflicts, folders, reveal }) => (
+  onRevealDone?: () => void;
+}> = ({ files, truncated, diffsCut, conflicts, folders, reveal, onRevealDone }) => (
   <div className="ch-files">
     {groupByFolder(files, folders).map((g) => (
       <React.Fragment key={g.name}>
@@ -136,6 +145,7 @@ const FileList: React.FC<{
             open={files.length <= FOLD_OVER}
             conflict={conflicts?.get(f.path)}
             reveal={reveal?.path === f.path ? reveal.n : undefined}
+            onRevealed={reveal?.path === f.path ? onRevealDone : undefined}
           />
         ))}
       </React.Fragment>
@@ -203,8 +213,9 @@ export const TurnChangesTab: React.FC<{
   // A file a click asked to show. `path` is the changes list's own path.
   // `n` increases on each click, including a second click on the same file.
   reveal?: { path: string; n: number };
-  // Told once the named file is on screen so the caller can drop the request
-  // and a later remount does not replay it.
+  // Told once the named file row has been shown (opened) for this generation,
+  // so the caller can drop the request. Not called while an error hides the
+  // list or while a refresh still owns a retained page.
   onRevealDone?: () => void;
   // The read that asked to open this tab already failed. Show that message
   // and do not read again; a later read clears it from outside.
@@ -237,6 +248,15 @@ export const TurnChangesTab: React.FC<{
   // successfully. Reveal paging needs that page's cursor; a failed refresh
   // must not page from a retained earlier cursor.
   const firstReady = useRef(false);
+  // Reset readiness during render when the generation key changes, so a
+  // retained FileList cannot acknowledge a reveal before the refresh effect runs.
+  const gateKey = `${turnId}:${rev ?? 0}:${lookupError ?? ''}`;
+  const gateRef = useRef(gateKey);
+  if (gateRef.current !== gateKey) {
+    gateRef.current = gateKey;
+    firstPending.current = !lookupError;
+    firstReady.current = false;
+  }
   // Cursors already requested while looking for `reveal`, so a next_before
   // that does not advance cannot page forever. Cleared when the first page
   // is replaced (a new turn, or rev).
@@ -320,13 +340,6 @@ export const TurnChangesTab: React.FC<{
       }
     );
   }, [reveal?.path, reveal?.n, ch, reading, loadingMore, turnId, lookupError]);
-  // Once the revealed file is in the loaded list, consume the request so a
-  // remount (leaving Apply, remounting the panel) does not open it again.
-  useEffect(() => {
-    if (!reveal?.path || !ch) return;
-    if (!ch.files.some((file) => file.path === reveal.path)) return;
-    onRevealDone?.();
-  }, [reveal?.path, reveal?.n, ch, onRevealDone]);
   if (lookupError) return <Notice kind="error">{lookupError}</Notice>;
   if (err) return <Notice kind="error">{err}</Notice>;
   if (!d) return <Loading />;
@@ -340,6 +353,9 @@ export const TurnChangesTab: React.FC<{
       </div>
     );
   }
+  // Reveal is only handed to the list for the active generation's ready page,
+  // so a retained row during refresh cannot acknowledge and clear the request.
+  const revealReady = !!reveal && !reading && !firstPending.current && firstReady.current;
   const loadMore = () => {
     if (!ch || ch.nextBefore == null || !changesRef.current || loadingMore || reading) return;
     const mine = gen.current;
@@ -372,7 +388,15 @@ export const TurnChangesTab: React.FC<{
         <span className="sep"> · </span>
         {f && f.count > 0 ? 'changed by this turn' : 'this turn changed no files'}
       </div>
-      {f && f.count > 0 && ch && <FileList files={shown} truncated={ch.truncated} diffsCut={ch.diffsCut} reveal={reveal} />}
+      {f && f.count > 0 && ch && (
+        <FileList
+          files={shown}
+          truncated={ch.truncated}
+          diffsCut={ch.diffsCut}
+          reveal={revealReady ? reveal : undefined}
+          onRevealDone={onRevealDone}
+        />
+      )}
       {moreError && <Notice kind="error">{moreError}</Notice>}
       {ch && ch.nextBefore != null && (
         <Button kind="quiet" small onClick={loadMore} disabled={loadingMore || reading}>

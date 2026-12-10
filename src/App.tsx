@@ -1060,6 +1060,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   readPreviewRef.current = readPreview;
   // The right panel shows the apply preview instead of a turn.
   const [applyOpen, setApplyOpen] = useState(false);
+  const applyOpenRef = useRef(false);
+  applyOpenRef.current = applyOpen;
   // The file a local-file click asked to open in that turn's Changes tab.
   const [fileReveal, setFileReveal] = useState<{ turnId: string; path: string; n: number } | null>(null);
   const clearFileReveal = useCallback(() => setFileReveal(null), []);
@@ -1208,6 +1210,12 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         if (!stillHere()) return;
         // A successful search (match or no-match) clears a stale error.
         setFileError(null);
+        // Apply owns the panel (and may be polling an accepted action). A late
+        // match must not unmount it; a no-match still copies the path.
+        if (applyOpenRef.current) {
+          if (!found) copyPath(file.full);
+          return;
+        }
         if (!found) {
           copyPath(file.full);
           return;
@@ -1218,6 +1226,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       (err: unknown) => {
         if (mine === fileSeq.current) fileBusy.current = false;
         if (!stillHere()) return;
+        // Keep Apply mounted if it is open; do not replace it with Changes.
+        if (applyOpenRef.current) return;
         // Keep the API's own words. The tab shows them and does not read
         // again for this revision. Copying would say the file was absent when
         // it was not checked. A later revision (turn.changed, reload) clears
