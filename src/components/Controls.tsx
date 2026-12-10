@@ -20,6 +20,32 @@ export interface Option {
   group?: string;
 }
 
+// Bring the active choices row into the menu. A row already fully inside
+// the menu is left where it is. scrollIntoView is the common path; setting
+// scrollTop covers an environment that has no such method. Called only after
+// Menu has applied its final placement and height, so the row is scrolled
+// against the height the person sees (not the stylesheet's 40rem cap).
+function revealActiveRow(menu: HTMLElement, row: HTMLElement): void {
+  const menuBox = menu.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  if (rowBox.height > 0 && rowBox.top >= menuBox.top && rowBox.bottom <= menuBox.bottom) return;
+  const byScroll = () => {
+    const top = row.offsetTop;
+    const height = row.offsetHeight || rowBox.height;
+    if (rowBox.top < menuBox.top) menu.scrollTop = top;
+    else menu.scrollTop = Math.max(0, top + height - menu.clientHeight);
+  };
+  if (typeof row.scrollIntoView !== 'function') {
+    byScroll();
+    return;
+  }
+  try {
+    row.scrollIntoView({ block: 'nearest' });
+  } catch {
+    byScroll();
+  }
+}
+
 // The menu, drawn over everything at the trigger's place, so a dialog that
 // scrolls never cuts it off. It opens upward when there is no room below.
 const Menu: React.FC<{
@@ -63,6 +89,15 @@ const Menu: React.FC<{
       window.removeEventListener('scroll', place, true);
     };
   }, [anchor, align, menuRef, wrap]);
+  // One reveal path: after placement (pos) has left the hidden first frame,
+  // and whenever the active row changes, scroll against the height in place.
+  useLayoutEffect(() => {
+    if (active < 0 || pos.visibility === 'hidden') return;
+    const menu = menuRef.current;
+    const row = menu?.querySelectorAll<HTMLElement>('[role="option"]')[active];
+    if (!menu || !row) return;
+    revealActiveRow(menu, row);
+  }, [active, pos, options, menuRef]);
   let group: string | undefined;
   return createPortal(
     <div className="menu ctl-menu" role="listbox" aria-label={label} ref={menuRef} style={pos}>
@@ -231,30 +266,6 @@ export interface ComboChoice {
   search?: string;
 }
 
-// Bring the active choices row into the menu. A row already fully inside
-// the menu is left where it is. scrollIntoView is the common path; setting
-// scrollTop covers an environment that has no such method.
-function revealActiveRow(menu: HTMLElement, row: HTMLElement): void {
-  const menuBox = menu.getBoundingClientRect();
-  const rowBox = row.getBoundingClientRect();
-  if (rowBox.height > 0 && rowBox.top >= menuBox.top && rowBox.bottom <= menuBox.bottom) return;
-  const byScroll = () => {
-    const top = row.offsetTop;
-    const height = row.offsetHeight || rowBox.height;
-    if (rowBox.top < menuBox.top) menu.scrollTop = top;
-    else menu.scrollTop = Math.max(0, top + height - menu.clientHeight);
-  };
-  if (typeof row.scrollIntoView !== 'function') {
-    byScroll();
-    return;
-  }
-  try {
-    row.scrollIntoView({ block: 'nearest' });
-  } catch {
-    byScroll();
-  }
-}
-
 // Combo is a text field with suggestions in the same menu: any text may be
 // typed, and a suggestion fills the field. choices, when passed, is that
 // list instead of suggestions and labels.
@@ -281,9 +292,6 @@ export const Combo: React.FC<{
   const picked = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  // The choices row an arrow key just moved to. The menu may not be in the
-  // document yet (the key also opens it), so the scroll waits for layout.
-  const arrowScroll = useRef<number | null>(null);
   const q = typed ? value.trim().toLowerCase() : '';
   const options: Option[] = choices
     ? choices
@@ -307,15 +315,6 @@ export const Combo: React.FC<{
     document.addEventListener('mousedown', away);
     return () => document.removeEventListener('mousedown', away);
   }, [open]);
-  useLayoutEffect(() => {
-    const index = arrowScroll.current;
-    if (!choices || index === null) return;
-    arrowScroll.current = null;
-    const menu = menuRef.current;
-    const row = menu?.querySelectorAll<HTMLElement>('[role="option"]')[index];
-    if (!menu || !row) return;
-    revealActiveRow(menu, row);
-  }, [active, open, choices]);
   return (
     <>
       <input
@@ -366,7 +365,6 @@ export const Combo: React.FC<{
             // From no option: down is the first, up the last. The ends wrap.
             if (!n) return;
             const next = active < 0 ? (down ? 0 : n - 1) : (active + (down ? 1 : -1) + n) % n;
-            if (choices) arrowScroll.current = next;
             setActive(next);
           } else if (e.key === 'Tab') {
             setOpen(false);

@@ -272,6 +272,52 @@ describe('Combo, Switch and Button', () => {
     }
   });
 
+  it('reveals against the menu height after Escape reopens a long catalogue near the screen edge', async () => {
+    // Menu first paints at the stylesheet 40rem cap, then lowers maxHeight to
+    // the space below the field. Reveal must wait for that final height.
+    const scrolled = vi.fn();
+    const hadScroll = 'scrollIntoView' in HTMLElement.prototype && typeof HTMLElement.prototype.scrollIntoView === 'function';
+    if (!hadScroll) HTMLElement.prototype.scrollIntoView = () => undefined;
+    const intoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+      scrolled(this);
+    });
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      value: `m${i}`,
+      label: `Model ${i}`,
+      detail: `m${i} · Provider · 1,000 · $1 in · $2 out`,
+      group: i < 2 ? 'Suggested' : 'All models',
+      search: `Model ${i}\nm${i}`,
+    }));
+    try {
+      const Box: React.FC = () => {
+        const [v, setV] = useState('');
+        return <Combo name="m" label="Model" value={v} onChange={setV} suggestions={[]} choices={many} />;
+      };
+      const r = await render(<Box />);
+      const input = r.container.querySelector('input[name="m"]') as HTMLInputElement;
+      Object.defineProperty(input, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => new DOMRect(0, window.innerHeight - 140, 240, 32),
+      });
+      await act(async () => input.focus());
+      expect(menu()).not.toBeNull();
+      await key(input, 'Escape');
+      expect(menu()).toBeNull();
+      scrolled.mockClear();
+      await key(input, 'ArrowUp');
+      const list = menu()!;
+      expect(list).not.toBeNull();
+      // Placement left a short menu under the field, not the 40rem stylesheet cap.
+      expect(Number.parseFloat((list as HTMLElement).style.maxHeight)).toBeLessThan(200);
+      expect(menu()!.querySelector('.act')!.getAttribute('data-value')).toBe('m39');
+      expect(scrolled).toHaveBeenCalled();
+      expect(scrolled).toHaveBeenCalledWith(menu()!.querySelector('[data-value="m39"]'));
+    } finally {
+      intoView.mockRestore();
+      if (!hadScroll) delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('sets the menu scroll when scrollIntoView is missing', async () => {
     const original = HTMLElement.prototype.scrollIntoView;
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: undefined });
