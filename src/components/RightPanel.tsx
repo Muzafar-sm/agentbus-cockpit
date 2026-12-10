@@ -58,6 +58,8 @@ interface RightPanelProps {
   onOpenFile?: (turn: Turn, base: FileBase, file: FileClick) => void;
   // The file the Changes tab should open. `path` is that list's own path.
   revealFile?: { turnId: string; path: string; n: number } | null;
+  // Called when Changes has shown that file so the request can be cleared.
+  onRevealFile?: () => void;
   // The changes read for the open turn failed. The tab shows this and does
   // not read the list again to learn the same thing.
   changesError?: string;
@@ -208,6 +210,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
   rev,
   onOpenFile,
   revealFile,
+  onRevealFile,
   changesError,
 }) => {
   // A running turn's status from its events, read each second while it runs.
@@ -612,6 +615,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
             loadChanges={loadChanges ? (before?: number) => loadChanges(turn.sessionId, turn.id, before) : undefined}
             tooBig={tooBig}
             reveal={revealFile && revealFile.turnId === turn.id ? { path: revealFile.path, n: revealFile.n } : undefined}
+            onRevealDone={onRevealFile}
             lookupError={changesError}
           />
         )}

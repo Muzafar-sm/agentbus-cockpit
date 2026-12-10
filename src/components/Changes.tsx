@@ -203,10 +203,13 @@ export const TurnChangesTab: React.FC<{
   // A file a click asked to show. `path` is the changes list's own path.
   // `n` increases on each click, including a second click on the same file.
   reveal?: { path: string; n: number };
+  // Told once the named file is on screen so the caller can drop the request
+  // and a later remount does not replay it.
+  onRevealDone?: () => void;
   // The read that asked to open this tab already failed. Show that message
   // and do not read again; a later read clears it from outside.
   lookupError?: string;
-}> = ({ turnId, rev, loadDiff, loadChanges, tooBig, reveal, lookupError }) => {
+}> = ({ turnId, rev, loadDiff, loadChanges, tooBig, reveal, onRevealDone, lookupError }) => {
   const [diff, setDiff] = useState<{ turn: string; d: TurnDiff } | null>(null);
   const [changes, setChanges] = useState<loaded | null>(null);
   const [error, setError] = useState<{ turn: string; msg: string } | null>(null);
@@ -230,6 +233,10 @@ export const TurnChangesTab: React.FC<{
   // still start in the same commit that begins a first-page refresh; this ref
   // is set synchronously when that refresh starts and blocks that race.
   const firstPending = useRef(false);
+  // True only after a first-page read for this generation has landed
+  // successfully. Reveal paging needs that page's cursor; a failed refresh
+  // must not page from a retained earlier cursor.
+  const firstReady = useRef(false);
   // Cursors already requested while looking for `reveal`, so a next_before
   // that does not advance cannot page forever. Cleared when the first page
   // is replaced (a new turn, or rev).
@@ -241,11 +248,13 @@ export const TurnChangesTab: React.FC<{
     // The failure is already known. Reading here would only fetch it again.
     if (lookupError) {
       firstPending.current = false;
+      firstReady.current = false;
       setReading(false);
       return;
     }
     setReading(true);
     firstPending.current = true;
+    firstReady.current = false;
     // The shown diff and changes are left in place until the new read lands,
     // so a re-read for the same turn (rev bumped) does not flash Loading. A
     // new turn's old data is gated out by its turn id in the render below, so
@@ -254,6 +263,7 @@ export const TurnChangesTab: React.FC<{
       ([d, page]) => {
         if (mine !== gen.current) return;
         firstPending.current = false;
+        firstReady.current = true;
         paged.current = { key: '', seen: new Set() };
         setDiff({ turn: turnId, d });
         setChanges(
@@ -267,6 +277,7 @@ export const TurnChangesTab: React.FC<{
       (err) => {
         if (mine !== gen.current) return;
         firstPending.current = false;
+        firstReady.current = false;
         setError({ turn: turnId, msg: (err as Error).message });
         setReading(false);
       }
@@ -277,10 +288,11 @@ export const TurnChangesTab: React.FC<{
   const err = error?.turn === turnId ? error.msg : null;
   // A click names a file that may sit on a later page. Read forward until it
   // is listed or the pages end. The first-page read is left to finish first:
-  // its cursor is the one this follows.
+  // its cursor is the one this follows. A failed first page leaves firstReady
+  // false so a retained cursor is not used.
   useEffect(() => {
     const want = reveal?.path;
-    if (lookupError || !want || !ch || reading || loadingMore || firstPending.current || !changesRef.current) return;
+    if (lookupError || !want || !ch || reading || loadingMore || firstPending.current || !firstReady.current || !changesRef.current) return;
     if (ch.files.some((file) => file.path === want)) return;
     if (ch.nextBefore == null) return;
     const key = `${turnId}:${reveal?.n ?? 0}`;
@@ -308,6 +320,13 @@ export const TurnChangesTab: React.FC<{
       }
     );
   }, [reveal?.path, reveal?.n, ch, reading, loadingMore, turnId, lookupError]);
+  // Once the revealed file is in the loaded list, consume the request so a
+  // remount (leaving Apply, remounting the panel) does not open it again.
+  useEffect(() => {
+    if (!reveal?.path || !ch) return;
+    if (!ch.files.some((file) => file.path === reveal.path)) return;
+    onRevealDone?.();
+  }, [reveal?.path, reveal?.n, ch, onRevealDone]);
   if (lookupError) return <Notice kind="error">{lookupError}</Notice>;
   if (err) return <Notice kind="error">{err}</Notice>;
   if (!d) return <Loading />;

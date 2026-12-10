@@ -10,7 +10,8 @@ import { MachinesPage } from './components/MachinesPage';
 import { MapPage } from './components/MapPage';
 import { RUNNERS_PAGE_POLL_MS, useRunners } from './components/RunnersList';
 import { usePage } from './page';
-import { Loading } from './components/Notice';
+import { Loading, Notice } from './components/Notice';
+import { Button } from './components/Controls';
 import { NextStep as NextStepHint } from './components/NextStep';
 import { nextStep } from './data/nextStep';
 import { PRODUCT, SESSION, Sessions, SESSIONS } from './words';
@@ -1059,21 +1060,25 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   readPreviewRef.current = readPreview;
   // The right panel shows the apply preview instead of a turn.
   const [applyOpen, setApplyOpen] = useState(false);
+  // The file a local-file click asked to open in that turn's Changes tab.
+  const [fileReveal, setFileReveal] = useState<{ turnId: string; path: string; n: number } | null>(null);
+  const clearFileReveal = useCallback(() => setFileReveal(null), []);
   // The turn panel's chosen tabs, kept here so they outlive the panel while
   // the apply preview takes its place.
   const panelTabsState = usePanelTabs();
   // Tab changes bump the file-lookup navigation token so a pending lookup
   // cannot replace a tab the person chose while it was reading. The lookup's
   // own show() also goes through this after stillHere has already passed.
+  // Leaving Changes also drops a completed reveal request so remounting the
+  // tab does not replay it.
   const panelTabs = {
     ...panelTabsState,
     setTurnTab: (tab: Parameters<typeof panelTabsState.setTurnTab>[0]) => {
       bumpFileNav();
+      if (tab !== 'changes') setFileReveal(null);
       panelTabsState.setTurnTab(tab);
     },
   };
-  // The file a local-file click asked to open in that turn's Changes tab.
-  const [fileReveal, setFileReveal] = useState<{ turnId: string; path: string; n: number } | null>(null);
   // A Changes read that failed for the turn it was about. The tab shows this
   // text. It is dropped when that turn is no longer the one on screen, when
   // that turn's revision advances (a later turn.changed / reload may succeed),
@@ -1083,10 +1088,37 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // One lookup at a time per target, so a double click on the same file does
   // not open and copy both. A click on a different file, or after the person
   // has moved, starts its own read and takes the token so the older result
-  // cannot land afterward. fileSeq is that read's token.
+  // cannot land afterward. fileSeq is that read's token. fileAt also keeps
+  // the full link text and the navigation token so a repeat is only
+  // suppressed for the same link in the same navigation.
   const fileBusy = useRef(false);
   const fileSeq = useRef(0);
-  const fileAt = useRef<{ session: string | null; turn: string | null; clickTurn: string; file: string } | null>(null);
+  const fileAt = useRef<{
+    session: string | null;
+    turn: string | null;
+    clickTurn: string;
+    file: string;
+    link: string;
+    nav: number;
+  } | null>(null);
+  // Clipboard refused a path copy: show the path for selection and a Copy action.
+  const [pathCopyFallback, setPathCopyFallback] = useState<string | null>(null);
+  const copyPath = (text: string) => {
+    const result = copyText(text);
+    const failed = () => setPathCopyFallback(text);
+    if (result === false) {
+      failed();
+      return;
+    }
+    if (typeof result === 'boolean') {
+      setPathCopyFallback((cur) => (cur === text ? null : cur));
+      return;
+    }
+    void result.then((ok) => {
+      if (!ok) failed();
+      else setPathCopyFallback((cur) => (cur === text ? null : cur));
+    });
+  };
   const turnPanelRev = (turnId: string | null | undefined) => (turnId ? (turnRev[turnId] ?? 0) + reloadKey : 0);
   useEffect(() => {
     setFileError((cur) => {
@@ -1097,7 +1129,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     });
   }, [selectedSessionId, selectedTurnId, turnRev, reloadKey]);
   useEffect(() => {
-    if (!panelOpen) setApplyOpen(false);
+    if (!panelOpen) {
+      setApplyOpen(false);
+      setFileReveal(null);
+    }
   }, [panelOpen]);
   // One turn's own diff, for the turn panel's Changes tab.
   const loadTurnDiff = useCallback((sessionId: string, turnId: string) => dataSource.getTurnDiff!(sessionId, turnId), [dataSource]);
@@ -1119,17 +1154,22 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       fileAt.current.session === here.session &&
       fileAt.current.turn === here.turn &&
       fileAt.current.clickTurn === turn.id &&
-      fileAt.current.file === want;
+      fileAt.current.link === file.full &&
+      fileAt.current.nav === fileNav.current;
     if (fileBusy.current && sameTarget) return;
+    // Every accepted click supersedes any in-flight lookup, including a
+    // copy-only click that never starts a new read.
+    const mine = ++fileSeq.current;
     const direct = allSessionsRef.current?.find((s) => s.id === turn.sessionId)?.sandbox === false;
     if (direct || !load || !dataSource.getTurnDiff || !want) {
-      copyText(file.full);
+      fileBusy.current = false;
+      fileAt.current = null;
+      copyPath(file.full);
       return;
     }
-    const mine = ++fileSeq.current;
     const nav = fileNav.current;
     fileBusy.current = true;
-    fileAt.current = { ...here, clickTurn: turn.id, file: want };
+    fileAt.current = { ...here, clickTurn: turn.id, file: want, link: file.full, nav };
     // The session and turn on screen when this read started, this read's own
     // token, and the navigation token. A newer click takes the read token. A
     // later tab, level, or panel-close advances navigation. A slow read then
@@ -1151,6 +1191,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       const seen = new Set<number>();
       for (;;) {
         const page = await load(turn.sessionId, turn.id, before);
+        // Let this page finish, then stop if a newer click or navigation has
+        // superseded the lookup before another page is requested.
+        if (!stillHere()) return undefined;
         const hit = page.changes.find((f) => fileKey(f.path, base) === want);
         if (hit) return hit.path;
         const next = page.next_before;
@@ -1163,11 +1206,12 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       (found) => {
         if (mine === fileSeq.current) fileBusy.current = false;
         if (!stillHere()) return;
+        // A successful search (match or no-match) clears a stale error.
+        setFileError(null);
         if (!found) {
-          copyText(file.full);
+          copyPath(file.full);
           return;
         }
-        setFileError(null);
         show();
         setFileReveal((cur) => ({ turnId: turn.id, path: found, n: (cur?.n ?? 0) + 1 }));
       },
@@ -1840,6 +1884,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // The copy has more files than a checkpoint holds: its changes cannot be tracked.
   const previewTooBig = refusedTooBig(shownPreview?.error);
   const openApply = () => {
+    // Same invalidation as closing the panel: a pending file lookup must not
+    // land afterward and close the Apply preview via show().
+    bumpFileNav();
+    setFileReveal(null);
     setApplyOpen(true);
     columns.forward('turn');
     // Opening the apply view takes a fresh preview: the folder may have
@@ -2263,6 +2311,21 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         </main>
       )}
 
+      {pathCopyFallback && (
+        <div className="path-copy-fallback" role="status">
+          <Notice kind="hint">
+            Clipboard copy failed.{' '}
+            <code>{pathCopyFallback}</code>{' '}
+            <Button kind="secondary" small onClick={() => copyPath(pathCopyFallback)}>
+              Copy
+            </Button>{' '}
+            <Button kind="quiet" small onClick={() => setPathCopyFallback(null)}>
+              Dismiss
+            </Button>
+          </Notice>
+        </div>
+      )}
+
       {/* Between 900 and 1200px the panel lies over the chat: a scrim covers
           the chat, and a click on it closes the panel (styles/narrow.css). */}
       {panelOpen && <div className="panel-scrim" aria-hidden="true" onClick={closePanel} />}
@@ -2342,6 +2405,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         onOpenEvent={openEvent}
         onOpenFile={onOpenFile}
         revealFile={fileReveal}
+        onRevealFile={clearFileReveal}
         changesError={
           fileError &&
           selectedTurn &&

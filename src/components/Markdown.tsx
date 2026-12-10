@@ -429,20 +429,23 @@ export interface FileClick {
   full: string;
 }
 
-// Writes text to the clipboard. A browser that refuses it leaves the text
+// Writes text to the clipboard. Returns whether the write succeeded (or a
+// promise of that when writeText is async). A refusal leaves the text
 // uncopied; the click still does not navigate. Matches CopyButton's call.
-export function copyText(text: string): void {
+export function copyText(text: string): boolean | Promise<boolean> {
   const clip = navigator.clipboard;
-  if (!clip || typeof clip.writeText !== 'function') return;
+  if (!clip || typeof clip.writeText !== 'function') return false;
   try {
     const wrote = clip.writeText(text) as unknown;
     if (wrote && typeof (wrote as Promise<void>).then === 'function') {
-      void (wrote as Promise<void>).catch(() => {
-        // Refused (permission, or a document that is not focused).
-      });
+      return (wrote as Promise<void>).then(
+        () => true,
+        () => false,
+      );
     }
+    return true;
   } catch {
-    // writeText threw. The text stays uncopied.
+    return false;
   }
 }
 

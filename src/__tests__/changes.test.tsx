@@ -1043,15 +1043,24 @@ describe("A turn's Changes tab", () => {
   });
 
   it('does not page for reveal while the first page is being re-read after a lookup error clears', async () => {
+    // Four or more files so default expansion leaves them folded; a single-file
+    // first page would leave that file open across the refresh via state.
     const pageOld: TurnChangesPage = {
       count: 5,
-      changes: [{ path: 'zzz.txt', change: 'added', size: 1 }],
+      changes: [
+        { path: 'zzz.txt', change: 'added', size: 1 },
+        { path: 'b.txt', change: 'added', size: 1 },
+        { path: 'c.txt', change: 'added', size: 1 },
+        { path: 'd.txt', change: 'added', size: 1 },
+      ],
       next_before: 1,
     };
     const pageNew: TurnChangesPage = {
       count: 5,
       changes: [
         { path: 'zzz.txt', change: 'added', size: 1 },
+        { path: 'b.txt', change: 'added', size: 1 },
+        { path: 'c.txt', change: 'added', size: 1 },
         { path: 'a.txt', change: 'modified', size: 4, diff: A_DIFF },
       ],
       next_before: null,
@@ -1097,9 +1106,9 @@ describe("A turn's Changes tab", () => {
     const openedPaths = Array.from(r.container.querySelectorAll('details.ch-file'))
       .filter((el) => (el as HTMLDetailsElement).open)
       .map((el) => el.querySelector('code')!.textContent!);
-    // Few files start open; the reveal must include a.txt, and must not have
-    // paged the retained cursor while the first page was still in flight.
-    expect(openedPaths).toContain('a.txt');
+    // With four files, default fold leaves them closed; only the reveal opens a.txt.
+    // Must not have paged the retained cursor while the first page was still in flight.
+    expect(openedPaths).toEqual(['a.txt']);
     expect(loadChanges.mock.calls.some((c) => c[0] != null)).toBe(false);
     r.unmount();
   });
