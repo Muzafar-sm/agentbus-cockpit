@@ -1058,8 +1058,13 @@ describe("A turn's Changes tab", () => {
     };
     let landFirst: ((p: TurnChangesPage) => void) | null = null;
     let firstPages = 0;
-    const loadChanges = vi.fn((before?: number) => {
-      if (before != null) return Promise.resolve({ count: 5, changes: [{ path: 'a.txt', change: 'modified', size: 4, diff: A_DIFF }], next_before: null });
+    const paged: TurnChangesPage = {
+      count: 5,
+      changes: [{ path: 'a.txt', change: 'modified', size: 4, diff: A_DIFF }],
+      next_before: null,
+    };
+    const loadChanges = vi.fn((before?: number): Promise<TurnChangesPage> => {
+      if (before != null) return Promise.resolve(paged);
       firstPages++;
       if (firstPages === 1) return Promise.resolve(pageOld);
       return new Promise<TurnChangesPage>((res) => (landFirst = res));
