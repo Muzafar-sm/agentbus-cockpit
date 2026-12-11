@@ -529,6 +529,54 @@ describe('the Settings page', () => {
     expect(api.patchPolicy.mock.calls[0][0]).toEqual({ workspaces: { put_away_after_minutes: 45 } });
   });
 
+  it('takes a number only as plain digits, in every number box', async () => {
+    const { api } = fakeApi();
+    const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
+    await flush();
+    const boxes = [
+      { part: 'limits', key: 'workspaces.put_away_after_minutes', error: 'A whole number, 0 or more.', ok: ['45', '0'] },
+      { part: 'limits', key: 'limits.max_cost_usd_per_tree', error: 'A number, 0 or more.', ok: ['2.5', '.5', '5.'] },
+      { part: 'context', key: 'context.history_budget', error: 'A share from 1 to 100.', ok: ['30', '0.5', '.5', '100'] },
+    ];
+    for (const box of boxes) {
+      await pick(container, `[data-part="${box.part}"]`);
+      const input = () => container.querySelector(`input[name="${box.key}"]`);
+      const error = () => container.querySelector(`[data-key="${box.key}"] .form-error`);
+      for (const text of ['0x10', '1e2', '0b11', ' 0x10 ', '']) {
+        await setValue(input(), text);
+        expect(error()?.textContent, `${box.key} ${JSON.stringify(text)}`).toBe(box.error);
+        expect(button(container, 'Save')!.disabled).toBe(true);
+      }
+      for (const text of box.ok) {
+        await setValue(input(), text);
+        expect(error(), `${box.key} ${JSON.stringify(text)}`).toBeNull();
+      }
+    }
+  });
+
+  it('still refuses a share out of range', async () => {
+    const { api } = fakeApi();
+    const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
+    await flush();
+    await pick(container, '[data-part="context"]');
+    for (const text of ['0', '-5', '101']) {
+      await setValue(container.querySelector('input[name="context.history_budget"]'), text);
+      expect(container.querySelector('[data-key="context.history_budget"] .form-error')!.textContent, text).toBe('A share from 1 to 100.');
+    }
+  });
+
+  it('shows a small saved number as plain digits, so it can be edited', async () => {
+    const { api, state } = fakeApi();
+    (state.policy as { limits: { max_cost_usd_per_tree: number } }).limits.max_cost_usd_per_tree = 0.0000001;
+    const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
+    await flush();
+    await pick(container, '[data-part="limits"]');
+    const at = 'limits.max_cost_usd_per_tree';
+    expect((container.querySelector(`input[name="${at}"]`) as HTMLInputElement).value).toBe('0.0000001');
+    await setValue(container.querySelector(`input[name="${at}"]`), '0.0000002');
+    expect(container.querySelector(`[data-key="${at}"] .form-error`)).toBeNull();
+  });
+
   it('refuses JSON that does not parse, and saves nothing when nothing changed', async () => {
     const { api } = fakeApi();
     const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);

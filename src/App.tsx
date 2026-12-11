@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { noteAttention } from './utils/tabAttention';
 import rawSessionsJsonl from '../testdata/sessions-v0.jsonl?raw';
 import { AgentsColumn } from './components/AgentsColumn';
 import { agentNameOf, authorHarnesses, ConvoColumn, Pending, PendingUpdate, QueuedRow } from './components/ConvoColumn';
@@ -18,6 +19,7 @@ import { useColumns } from './columns';
 import { BackButton } from './components/BackButton';
 import { type SettingsApi } from './data/settings';
 import { useTabShown } from './data/useTabShown';
+import { useHiddenTurnWatch } from './data/useHiddenTurnWatch';
 import { KeysApi } from './components/OpenRouterKey';
 import { SignInDot, signInOf } from './components/SignInDot';
 import { cleanPath, NewSessionDialog } from './components/NewSessionDialog';
@@ -752,6 +754,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // few connections to control. Back on the cockpit, the stream starts again
   // from a new snapshot, which reads the list and the shown session again.
   const tabShown = useTabShown();
+  // Once the tab has let its stream go, a turn that ends is seen by reading
+  // the session list now and then, so the tab title can still count it.
+  useHiddenTurnWatch(dataSource, !tabShown, allSessions);
   // Whether the live stream is up, for the AgentBus card's dot. Undefined
   // before it first says, and for a source that does not stream.
   const [streamUp, setStreamUp] = useState<boolean | undefined>(undefined);
@@ -852,6 +857,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           if (c) costBufferRef.current.push(c);
           setAllSessions((list) => list && list.map((row) => addStreamedCost(row, event)));
         }
+        // A turn's end, while the tab is hidden, counts in the tab title.
+        if (event.kind === 'run.ended' && !event.probe) noteAttention();
         if (SUMMARY_KINDS.has(event.kind) || !knownSessionsRef.current.has(event.session)) {
           knownSessionsRef.current.add(event.session);
           setListKey((k) => k + 1);
@@ -1894,6 +1901,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         {agentsColumn()}
         <MapPage
           tree={tree}
+          agents={savedAgents}
           archived={showArchived}
           // A node opens its session in the cockpit, as a card click does.
           onOpen={(id) => {

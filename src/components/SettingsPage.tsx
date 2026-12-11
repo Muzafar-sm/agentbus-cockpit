@@ -237,7 +237,8 @@ function draftOf(c: Control, v: unknown): string | boolean {
     case "list":
       return Array.isArray(v) ? v.join("\n") : "";
     case "number":
-      return typeof v === "number" ? String(v) : "";
+      // Plain digits, never "1e-7": the box takes nothing else.
+      return typeof v === "number" ? v.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 }) : "";
     case "percent":
       return typeof v === "number" ? String(Math.round(v * 1000) / 10) : "";
     case "seg":
@@ -273,7 +274,7 @@ function valueOf(c: Control, d: string | boolean): { v: unknown } | { error: str
     case "number": {
       const t = String(d).trim();
       const n = Number(t);
-      if (t === "" || !Number.isFinite(n) || n < 0 || (c.kind.whole && !Number.isInteger(n))) {
+      if (!PLAIN_NUMBER.test(t) || !Number.isFinite(n) || n < 0 || (c.kind.whole && !Number.isInteger(n))) {
         return { error: c.kind.whole ? "A whole number, 0 or more." : "A number, 0 or more." };
       }
       return { v: n };
@@ -281,11 +282,15 @@ function valueOf(c: Control, d: string | boolean): { v: unknown } | { error: str
     case "percent": {
       const t = String(d).trim();
       const n = Number(t);
-      if (t === "" || !Number.isFinite(n) || n <= 0 || n > 100) return { error: "A share from 1 to 100." };
+      if (!PLAIN_NUMBER.test(t) || !Number.isFinite(n) || n <= 0 || n > 100) return { error: "A share from 1 to 100." };
       return { v: Math.round(n * 10) / 1000 };
     }
   }
 }
+
+// What a number box takes: digits with an optional point. Number() alone also
+// reads "0x10", "1e2" and "0b11".
+const PLAIN_NUMBER = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 const json = (p: Policy) => JSON.stringify(p, null, 2);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
