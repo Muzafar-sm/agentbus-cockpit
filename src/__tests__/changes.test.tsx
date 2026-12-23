@@ -1032,6 +1032,94 @@ describe('A local file link and the Changes tab', () => {
     expect(opened(r.container)).toEqual(['a.txt']);
     r.unmount();
   });
+
+  it('a file click from the Apply panel shows Changes, not the event picked before', async () => {
+    const r = await mount(linked, {
+      getTurnDiff: async () => fileDiff,
+      getTurnChanges: async () => many,
+      getWorkspaceChanges: async () => preview,
+      applyWorkspace: vi.fn(),
+    });
+    await click(r.container.querySelector('#convo .tb'));
+    await flush();
+    await click(Array.from(r.container.querySelectorAll('#d-tabs .tab')).find((t) => t.textContent === 'Events'));
+    await click(r.container.querySelector('#d-body table.events tbody tr'));
+    expect(r.container.querySelector('tr.ev-open')).not.toBeNull();
+    await click(r.container.querySelector('.ab-review'));
+    expect(r.container.querySelector('#d-tabs')).toBeNull();
+    await click(link(r.container, 'the file'));
+    await flush();
+    await flush();
+    await flush();
+    expect(tabOn(r.container)).toBe('Changes');
+    expect(opened(r.container)).toEqual(['a.txt']);
+    r.unmount();
+  });
+
+  it('a lookup still reading when Discard, Update or Apply starts does not replace the Apply panel', async () => {
+    for (const name of ['Discard', 'Update from my folder', 'Apply']) {
+      const { lands, getTurnChanges } = heldChanges();
+      const asked = vi.fn(async () => ({ state: 'queued', event: 'ev_1' }) as never);
+      const r = await mount(linked, {
+        getTurnDiff: async () => fileDiff,
+        getTurnChanges,
+        getWorkspaceChanges: async () => (name.startsWith('Update') ? { ...preview, conflicts: [{ path: 'a.txt', why: 'changed' }] } : preview),
+        applyWorkspace: asked,
+        discardWorkspace: asked,
+        updateWorkspace: asked,
+        getWorkspaceOutcome: async () => ({ state: 'queued' }),
+      });
+      await click(r.container.querySelector('.ab-review'));
+      await click(link(r.container, 'the file'));
+      expect(getTurnChanges).toHaveBeenCalledTimes(1);
+      await click(button(r.container, name));
+      if (name === 'Discard') await click(button(r.container.querySelector('.ap-confirm')!, 'Discard'));
+      expect(asked, name).toHaveBeenCalledTimes(1);
+      await act(async () => lands[0](many));
+      await flush();
+      await flush();
+      expect(r.container.querySelector('#d-tabs'), name).toBeNull();
+      r.unmount();
+    }
+  });
+
+  it('says the file is gone when a fresh read no longer lists it', async () => {
+    const without = (next_before: number | null): TurnChangesPage => ({ count: 4, changes: many.changes.slice(1), next_before });
+    // The pages end, or a cursor that does not advance.
+    for (const next of [null, 1]) {
+      const onRevealDone = vi.fn();
+      const r = await render(
+        <TurnChangesTab
+          turnId="T1"
+          loadDiff={async () => fileDiff}
+          loadChanges={async () => without(next)}
+          reveal={{ path: 'a.txt', n: 1 }}
+          onRevealDone={onRevealDone}
+        />,
+      );
+      await flush();
+      await flush();
+      await flush();
+      expect(r.container.querySelector('[role="status"]')!.textContent).toBe("a.txt is no longer in this turn's changes.");
+      expect(onRevealDone).not.toHaveBeenCalled();
+      r.unmount();
+    }
+  });
+
+  it('a turn without a folder: a file link in Result opens Changes, as the chat does', async () => {
+    const bare = linked.map((e) => (e.kind === 'turn.started' ? { ...e, folder: undefined } : e));
+    const r = await mount(bare, { getTurnDiff: async () => fileDiff, getTurnChanges: async () => many });
+    await click(r.container.querySelector('#convo .tb'));
+    await flush();
+    expect(tabOn(r.container)).toBe('Result');
+    await click(r.container.querySelector('#d-body .md-file'));
+    await flush();
+    await flush();
+    await flush();
+    expect(tabOn(r.container)).toBe('Changes');
+    expect(opened(r.container)).toEqual(['a.txt']);
+    r.unmount();
+  });
 });
 
 describe("A turn's Changes tab", () => {

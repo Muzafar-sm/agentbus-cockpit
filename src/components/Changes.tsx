@@ -371,6 +371,14 @@ export const TurnChangesTab: React.FC<{
   // Reveal is only handed to the list for the active generation's ready page,
   // so a retained row during refresh cannot acknowledge and clear the request.
   const revealReady = !!reveal && !reading && !firstPending.current && firstReady.current;
+  // This read ended without the file: the list changed since the click's own
+  // lookup found it there. A cursor already followed is an end too.
+  const revealGone =
+    revealReady &&
+    !loadingMore &&
+    !moreError &&
+    !ch?.files.some((file) => file.path === reveal.path) &&
+    (ch?.nextBefore == null || (paged.current.key === `${turnId}:${reveal.n}` && paged.current.seen.has(ch.nextBefore)));
   const loadMore = () => {
     if (!ch || ch.nextBefore == null || !changesRef.current || loadingMore || reading) return;
     const mine = gen.current;
@@ -411,6 +419,11 @@ export const TurnChangesTab: React.FC<{
           reveal={revealReady ? reveal : undefined}
           onRevealDone={onRevealDone}
         />
+      )}
+      {revealGone && (
+        <Notice kind="hint" role="status">
+          <code>{reveal.path}</code> is no longer in this turn's changes.
+        </Notice>
       )}
       {moreError && <Notice kind="error">{moreError}</Notice>}
       {ch && ch.nextBefore != null && (

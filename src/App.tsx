@@ -12,8 +12,8 @@ import { MapPage } from './components/MapPage';
 import { useRunners } from './components/RunnersList';
 import { usePage, type Nav, type Page } from './page';
 import { Loading, Notice, OpenKey } from './components/Notice';
-import { UnsentCards } from './components/UnsentCards';
 import { Button } from './components/Controls';
+import { UnsentCards } from './components/UnsentCards';
 import { NextStep as NextStepHint } from './components/NextStep';
 import { nextStep } from './data/nextStep';
 import { turnNotReady } from './data/turnNotReady';
@@ -1365,6 +1365,12 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       setFileReveal(null);
     }
   }, [panelOpen]);
+  // Apply, Discard, Update or Merge starts: a file lookup still reading is
+  // dropped, since its result would replace the panel that shows the outcome.
+  const workspaceAction = <T,>(run: () => Promise<T>): Promise<T> => {
+    bumpFileNav();
+    return run();
+  };
   // One turn's own diff, for the turn panel's Changes tab.
   const loadTurnDiff = useCallback((sessionId: string, turnId: string) => dataSource.getTurnDiff!(sessionId, turnId), [dataSource]);
   const loadTurnChanges = useCallback(
@@ -1413,6 +1419,9 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
       selectedTurnRef.current === here.turn;
     const show = () => {
       selectTurnLevel(turn);
+      // The turn panel may mount again here (Apply was in its place), and an
+      // event picked earlier would move it from Changes to Events.
+      setSelection(null);
       setApplyOpen(false);
       columns.forward('turn');
       panelTabs.setTurnTab('changes');
@@ -2734,7 +2743,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           error={shownPreview?.error}
           apply={
             dataSource.applyWorkspace && sessionView?.workspace
-              ? (turn: string) => dataSource.applyWorkspace!(sessionView.workspace!, turn)
+              ? (turn: string) => workspaceAction(() => dataSource.applyWorkspace!(sessionView.workspace!, turn))
               : undefined
           }
           readOutcome={
@@ -2766,7 +2775,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           discard={
             // Discard drops a copy's changes; a direct session has none.
             sessionView?.sandbox && sessionView?.workspace && dataSource.discardWorkspace
-              ? () => dataSource.discardWorkspace!(sessionView.workspace!)
+              ? () => workspaceAction(() => dataSource.discardWorkspace!(sessionView.workspace!))
               : undefined
           }
           onDiscarded={(dropped) => {
@@ -2777,7 +2786,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
             // Update merges the person's folder into the copy; a direct
             // session has no copy to update.
             sessionView?.sandbox && sessionView?.workspace && dataSource.updateWorkspace
-              ? (mode?: 'merge') => dataSource.updateWorkspace!(sessionView.workspace!, mode)
+              ? (mode?: 'merge') => workspaceAction(() => dataSource.updateWorkspace!(sessionView.workspace!, mode))
               : undefined
           }
           lastUpdate={sessionView?.workspace ? lastUpdates[sessionView.workspace] ?? null : null}

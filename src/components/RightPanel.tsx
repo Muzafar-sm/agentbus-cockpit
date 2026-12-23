@@ -102,6 +102,14 @@ interface RightPanelProps {
 
 type TabKey = 'result' | 'changes' | 'events' | 'model' | 'context' | 'tools' | 'prompt';
 
+// Where a reply's file links point: the turn's folder, or the session's, as
+// in the chat, when the turn names none.
+const replyFiles = (turn: Turn, session?: { workspace?: string; folder?: string } | null): FileBase => ({
+  session: turn.sessionId,
+  workspace: session?.workspace,
+  folder: turn.folder ?? session?.folder,
+});
+
 // The Changes tab of a Direct session's turn: its changes went into the folder
 // as they were made, and AgentBus keeps no record of them.
 export const DIRECT_CHANGES = 'Direct: this turn changed your folder itself. AgentBus keeps no record of its changes.';
@@ -152,10 +160,10 @@ export const RightPanel: React.FC<RightPanelProps> = (props) => {
         onLevel={props.onLevel}
         onOpenEvent={props.onOpenEvent}
         onOpenFile={props.onOpenFile}
+        files={replyFiles(turn, session)}
         loadContext={props.loadContext}
         loadTurn={props.loadTurn}
         turns={session?.turnsList}
-        workspace={session?.workspace}
         onClose={props.onClose}
       />
     );
@@ -283,6 +291,7 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
   // The name shown: the folder's, when the service lists its reference.
   // Tool paths are shortened by the path the turn ran in (turn.folder).
   const folder = folderLabel(turn.folder, turn.folderRef, folders);
+  const files = replyFiles(turn, session);
 
   // How the turn continued, from its turn.started: the chat no longer shows it.
   const continued = continuedLine(turn.detail, session?.turnsList ?? []);
@@ -645,8 +654,8 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
                 <div className="m-agent md-reply result-md earlier">
                   <Markdown
                     text={a.text}
-                    files={{ session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }}
-                    onFile={onOpenFile ? (file) => onOpenFile(turn, { session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }, file) : undefined}
+                    files={files}
+                    onFile={onOpenFile ? (file) => onOpenFile(turn, files, file) : undefined}
                   />
                 </div>
                 <div className="tb-foot">
@@ -663,8 +672,8 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
               <div className="m-agent md-reply result-md">
                 <Markdown
                   text={turn.reply ?? detail.agentResponse ?? ''}
-                  files={{ session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }}
-                  onFile={onOpenFile ? (file) => onOpenFile(turn, { session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }, file) : undefined}
+                  files={files}
+                  onFile={onOpenFile ? (file) => onOpenFile(turn, files, file) : undefined}
                 />
               </div>
             ) : (

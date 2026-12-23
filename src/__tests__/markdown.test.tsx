@@ -236,6 +236,8 @@ describe('Markdown: the agent reply in the chat', () => {
     const full = '/Users/test/.local/share/agentbus-mac/sessions/14b92fbf510e8dce/cmd/agentbus/main.go:69';
     expect(fileKey(full, base)).toBe('cmd/agentbus/main.go');
     expect(fileKey('cmd/agentbus/main.go', base)).toBe('cmd/agentbus/main.go');
+    const copy = '/data/agentbus-runner/work/copies/ws_0123456789abcdef/src/a.ts:3';
+    expect(fileKey(copy, { ...base, workspace: 'ws_0123456789abcdef' })).toBe('src/a.ts');
   });
 
   it('a click on a local file copies its full path, line included, and does not select the turn under it', async () => {

@@ -22,14 +22,14 @@ interface CallPanelProps {
   onOpenEvent?: (turn: Turn, eventId: string) => void;
   // A click on a local file in this call's reply.
   onOpenFile?: (turn: Turn, base: FileBase, file: FileClick) => void;
+  // Where the reply's file links point.
+  files: FileBase;
   // Reads a call's stored request; left out when the source keeps none.
   loadContext?: LoadContext;
   // The session's turns, to name the turn a replayed history came from.
   turns?: { id: string; turnNumber: number; detail?: TurnDetail }[];
   // Reads one turn's events (of this turn's session), for the Context tab.
   loadTurn?: (sessionId: string, turnId: string) => Promise<TurnDetail | null>;
-  // The session's workspace, which names its copy in a reply's file links.
-  workspace?: string;
   onClose?: () => void;
 }
 
@@ -42,7 +42,7 @@ function toolOutcome({ requested, completed }: ToolCallPair, running: boolean) {
 
 // The model call level: one request and its reply, from the call's
 // model.requested and model.responded pair.
-export const CallPanel: React.FC<CallPanelProps> = ({ turn, call, tab, onTab, onLevel, onOpenEvent, onOpenFile, loadContext, turns, loadTurn, workspace, onClose }) => {
+export const CallPanel: React.FC<CallPanelProps> = ({ turn, call, tab, onTab, onLevel, onOpenEvent, onOpenFile, files, loadContext, turns, loadTurn, onClose }) => {
   const req = call.pair.requested;
   const res = call.pair.responded;
   const usage = res?.usage;
@@ -130,8 +130,8 @@ export const CallPanel: React.FC<CallPanelProps> = ({ turn, call, tab, onTab, on
                   <div className="m-agent md-reply result-md">
                     <Markdown
                       text={res.text}
-                      files={{ session: turn.sessionId, workspace, folder: turn.folder }}
-                      onFile={onOpenFile ? (file) => onOpenFile(turn, { session: turn.sessionId, workspace, folder: turn.folder }, file) : undefined}
+                      files={files}
+                      onFile={onOpenFile ? (file) => onOpenFile(turn, files, file) : undefined}
                     />
                   </div>
                 ) : (
