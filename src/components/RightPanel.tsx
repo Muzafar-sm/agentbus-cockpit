@@ -643,7 +643,11 @@ const TurnPanel: React.FC<TurnPanelProps> = ({
             {(turn.answers ?? detail.answers ?? []).slice(0, -1).map((a, i) => (
               <React.Fragment key={i}>
                 <div className="m-agent md-reply result-md earlier">
-                  <Markdown text={a.text} files={{ session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }} />
+                  <Markdown
+                    text={a.text}
+                    files={{ session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }}
+                    onFile={onOpenFile ? (file) => onOpenFile(turn, { session: turn.sessionId, workspace: session?.workspace, folder: turn.folder }, file) : undefined}
+                  />
                 </div>
                 <div className="tb-foot">
                   <span className="tb-stat">

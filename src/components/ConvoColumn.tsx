@@ -642,6 +642,7 @@ const TurnBlock = React.memo(function TurnBlock({
   const replyRecorded = lastAnswer === answer || (answers === detail?.answers && lastAnswer === detail.agentResponse);
   const showingLastAnswer = !showLive && answer && (!turnAtWork(turn.state) || replyRecorded);
   const earlierAnswers = showingLastAnswer ? answers.slice(0, -1) : answers;
+  const onFile = onOpenFile ? (file: FileClick) => onOpenFile(turn, files, file) : undefined;
   // The turn header's facts: the agent that ran the turn, the model
   // that made it (once, see turnHeadFacts), then its calls. A line
   // breaks between facts and between the parts of the agent's name,
@@ -748,7 +749,7 @@ const TurnBlock = React.memo(function TurnBlock({
         {earlierAnswers.map((a, i) => (
           <React.Fragment key={i}>
             <div className="m-agent md-reply earlier">
-              <Markdown text={a.text} files={files} />
+              <Markdown text={a.text} files={files} onFile={onFile} />
               {/* An earlier reply is markdown too; copy its own source. */}
               {!turn.replyTruncated && (
                 <div className="m-copy-row">
@@ -788,7 +789,7 @@ const TurnBlock = React.memo(function TurnBlock({
               text={answer}
               cut={answerCut}
               files={files}
-              onFile={onOpenFile ? (file) => onOpenFile(turn, files, file) : undefined}
+              onFile={onFile}
             />
             {/* Copy the reply's markdown source, not the rendered HTML. Below
                 the reply, so it never covers a fenced block's copy button;
