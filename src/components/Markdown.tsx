@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { CopyButton, TickIcon } from './Icons';
+import { COPIED_MS, CopyButton, TickIcon } from './Icons';
 
 // A small markdown renderer for an agent's reply in the chat. It reads the
 // common subset agents write: fenced code, inline code, GitHub tables, lists,
@@ -458,9 +458,11 @@ export function fileKey(path: string, base: FileBase): string {
 
 // What a click on a local file reports. `path` is the destination after a
 // file: URL and percent-decoding. `full` is the tooltip, line included.
+// `onCopied` is told when the click ended in a copy: the link says so.
 export interface FileClick {
   path: string;
   full: string;
+  onCopied?: () => void;
 }
 
 // Writes text to the clipboard. Returns whether the write succeeded (or a
@@ -482,9 +484,6 @@ export function copyText(text: string): boolean | Promise<boolean> {
     return false;
   }
 }
-
-// How long "Copied" shows after a path was copied.
-export const COPIED_MS = 3000;
 
 // Set by a screen that knows which turn the reply belongs to. Absent: a
 // click copies the full path.
@@ -508,7 +507,7 @@ function FileLink({ path, label, children }: { path: string; label: string; chil
   const onClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    if (open) open({ path, full });
+    if (open) open({ path, full, onCopied: () => setCopied(true) });
     else void Promise.resolve(copyText(full)).then(setCopied);
   };
   return (
@@ -520,7 +519,7 @@ function FileLink({ path, label, children }: { path: string; label: string; chil
           <code dir="ltr" className="md-file-path">{rel}</code>
         </>
       )}
-      {copied && <span role="status"> Copied</span>}
+      {copied && <span role="status" className="md-file-path"> Copied</span>}
     </button>
   );
 }

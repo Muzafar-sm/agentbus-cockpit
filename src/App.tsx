@@ -34,7 +34,7 @@ import { Again, UnsentText } from './data/unsent';
 import { AgentStatus, signInOf } from './components/SignInDot';
 import { cleanPath, NewSessionDialog } from './components/NewSessionDialog';
 import { ApplyPanel, MERGE_REQUEST, refusedTooBig, reviewRequest } from './components/Changes';
-import { COPIED_MS, copyText, fileKey, type FileBase, type FileClick } from './components/Markdown';
+import { copyText, fileKey, type FileBase, type FileClick } from './components/Markdown';
 import { RightPanel, usePanelTabs } from './components/RightPanel';
 import { recordFileName, saveRecord } from './data/exportRecord';
 import { SessionsColumn } from './components/SessionsColumn';
@@ -1331,22 +1331,18 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     link: string;
     nav: number;
   } | null>(null);
-  // The last path copy. One that worked says so for a moment; one the clipboard
-  // refused shows the path for selection and a Copy action. copySeq ties an
-  // async answer to its attempt, so an older one cannot replace a newer one's.
-  const [pathCopy, setPathCopy] = useState<{ text: string; ok: boolean } | null>(null);
-  useEffect(() => {
-    if (!pathCopy?.ok) return;
-    const t = setTimeout(() => setPathCopy(null), COPIED_MS);
-    return () => clearTimeout(t);
-  }, [pathCopy]);
+  // A path copy the clipboard refused: its path for selection and a Copy action.
+  // One that worked is said by the link itself. copySeq ties an async answer to
+  // its attempt, so an older one cannot replace a newer one's.
+  const [copyFailed, setCopyFailed] = useState<FileClick | null>(null);
   const copySeq = useRef(0);
-  const copyPath = (text: string) => {
+  const copyPath = (file: FileClick) => {
     const mine = ++copySeq.current;
-    const result = copyText(text);
+    const result = copyText(file.full);
     const apply = (ok: boolean) => {
       if (mine !== copySeq.current) return;
-      setPathCopy({ text, ok });
+      setCopyFailed(ok ? null : file);
+      if (ok) file.onCopied?.();
     };
     if (typeof result === 'boolean') {
       apply(result);
@@ -1405,7 +1401,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     if (direct || !load || !dataSource.getTurnDiff || !want) {
       fileBusy.current = false;
       fileAt.current = null;
-      copyPath(file.full);
+      copyPath(file);
       return;
     }
     const nav = fileNav.current;
@@ -1456,7 +1452,7 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         // A successful search (match or no-match) clears a stale error.
         setFileError(null);
         if (!found) {
-          copyPath(file.full);
+          copyPath(file);
           return;
         }
         show();
@@ -2721,21 +2717,16 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         </main>
       )}
 
-      {pathCopy && (
-        <div className="path-copy" role="status">
-          <Notice kind="hint">
-            {pathCopy.ok ? 'Copied' : 'Clipboard copy failed.'} <code>{pathCopy.text}</code>
-            {!pathCopy.ok && (
-              <>
-                {' '}
-                <Button kind="secondary" small onClick={() => copyPath(pathCopy.text)}>
-                  Copy
-                </Button>{' '}
-                <Button kind="quiet" small onClick={() => setPathCopy(null)}>
-                  Dismiss
-                </Button>
-              </>
-            )}
+      {copyFailed && (
+        <div className="copy-failed" role="status">
+          <Notice kind="error">
+            Copy failed <code>{copyFailed.full}</code>{' '}
+            <Button kind="secondary" small onClick={() => copyPath(copyFailed)}>
+              Copy
+            </Button>{' '}
+            <Button kind="quiet" small onClick={() => setCopyFailed(null)}>
+              Dismiss
+            </Button>
           </Notice>
         </div>
       )}

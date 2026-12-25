@@ -43,8 +43,7 @@
    (#app button) does not apply: this sits in a line of text. */
 .md-reply button.md-file { cursor: pointer; display: inline; min-height: 0; vertical-align: baseline; }
 #app .md-reply button.md-file { min-height: 0; }
-.md-reply button.md-file:hover { color: var(--blue); }
-.md-reply button.md-file:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.md-reply button.md-file:hover { text-decoration: underline; text-underline-offset: 2px; }
 .md-reply .md-file .md-file-path { color: var(--ink3); font-size: 0.85em; }
 
 /* A copy button for the whole reply: its own row under the reply, so it

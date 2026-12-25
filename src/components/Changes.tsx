@@ -421,8 +421,8 @@ export const TurnChangesTab: React.FC<{
         />
       )}
       {revealGone && (
-        <Notice kind="hint" role="status">
-          <code>{reveal.path}</code> is no longer in this turn's changes.
+        <Notice kind="warn" role="status">
+          <code>{reveal.path}</code> is no longer listed
         </Notice>
       )}
       {moreError && <Notice kind="error">{moreError}</Notice>}
