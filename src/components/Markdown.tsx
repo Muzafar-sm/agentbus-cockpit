@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CopyButton, TickIcon } from './Icons';
 
 // A small markdown renderer for an agent's reply in the chat. It reads the
@@ -428,7 +428,9 @@ export function localPath(url: string): string | undefined {
   } catch {
     // Not percent-encoded as it should be: keep it as written.
   }
-  return p || undefined;
+  // A click can copy this. A line break in it ("x%0A") would run a command
+  // when pasted in a terminal, so control characters are dropped.
+  return p.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '') || undefined;
 }
 
 // A local path as the chat shows it: relative to the session's copy or the
@@ -481,6 +483,9 @@ export function copyText(text: string): boolean | Promise<boolean> {
   }
 }
 
+// How long "Copied" shows after a path was copied.
+export const COPIED_MS = 3000;
+
 // Set by a screen that knows which turn the reply belongs to. Absent: a
 // click copies the full path.
 const FileOpenContext = createContext<((file: FileClick) => void) | undefined>(undefined);
@@ -492,13 +497,19 @@ const FileOpenContext = createContext<((file: FileClick) => void) | undefined>(u
 function FileLink({ path, label, children }: { path: string; label: string; children: React.ReactNode }) {
   const { rel, full } = fileRef(path, useContext(FileBaseContext));
   const open = useContext(FileOpenContext);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [copied]);
   const said = unescapeParens(label.trim());
   const noPath = said === rel || said === full || said === '';
   const onClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
     if (open) open({ path, full });
-    else copyText(full);
+    else void Promise.resolve(copyText(full)).then(setCopied);
   };
   return (
     <button type="button" className="md-file" title={full} onClick={onClick}>
@@ -509,6 +520,7 @@ function FileLink({ path, label, children }: { path: string; label: string; chil
           <code dir="ltr" className="md-file-path">{rel}</code>
         </>
       )}
+      {copied && <span role="status"> Copied</span>}
     </button>
   );
 }

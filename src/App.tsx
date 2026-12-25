@@ -34,7 +34,7 @@ import { Again, UnsentText } from './data/unsent';
 import { AgentStatus, signInOf } from './components/SignInDot';
 import { cleanPath, NewSessionDialog } from './components/NewSessionDialog';
 import { ApplyPanel, MERGE_REQUEST, refusedTooBig, reviewRequest } from './components/Changes';
-import { copyText, fileKey, type FileBase, type FileClick } from './components/Markdown';
+import { COPIED_MS, copyText, fileKey, type FileBase, type FileClick } from './components/Markdown';
 import { RightPanel, usePanelTabs } from './components/RightPanel';
 import { recordFileName, saveRecord } from './data/exportRecord';
 import { SessionsColumn } from './components/SessionsColumn';
@@ -1331,18 +1331,22 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     link: string;
     nav: number;
   } | null>(null);
-  // Clipboard refused a path copy: show the path for selection and a Copy action.
-  // copySeq ties an async refusal to this attempt so an older failure cannot
-  // open a retry notice after a newer copy has already taken over.
-  const [pathCopyFallback, setPathCopyFallback] = useState<string | null>(null);
+  // The last path copy. One that worked says so for a moment; one the clipboard
+  // refused shows the path for selection and a Copy action. copySeq ties an
+  // async answer to its attempt, so an older one cannot replace a newer one's.
+  const [pathCopy, setPathCopy] = useState<{ text: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!pathCopy?.ok) return;
+    const t = setTimeout(() => setPathCopy(null), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [pathCopy]);
   const copySeq = useRef(0);
   const copyPath = (text: string) => {
     const mine = ++copySeq.current;
     const result = copyText(text);
     const apply = (ok: boolean) => {
       if (mine !== copySeq.current) return;
-      if (ok) setPathCopyFallback((cur) => (cur === text ? null : cur));
-      else setPathCopyFallback(text);
+      setPathCopy({ text, ok });
     };
     if (typeof result === 'boolean') {
       apply(result);
@@ -2717,17 +2721,21 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
         </main>
       )}
 
-      {pathCopyFallback && (
-        <div className="path-copy-fallback" role="status">
+      {pathCopy && (
+        <div className="path-copy" role="status">
           <Notice kind="hint">
-            Clipboard copy failed.{' '}
-            <code>{pathCopyFallback}</code>{' '}
-            <Button kind="secondary" small onClick={() => copyPath(pathCopyFallback)}>
-              Copy
-            </Button>{' '}
-            <Button kind="quiet" small onClick={() => setPathCopyFallback(null)}>
-              Dismiss
-            </Button>
+            {pathCopy.ok ? 'Copied' : 'Clipboard copy failed.'} <code>{pathCopy.text}</code>
+            {!pathCopy.ok && (
+              <>
+                {' '}
+                <Button kind="secondary" small onClick={() => copyPath(pathCopy.text)}>
+                  Copy
+                </Button>{' '}
+                <Button kind="quiet" small onClick={() => setPathCopy(null)}>
+                  Dismiss
+                </Button>
+              </>
+            )}
           </Notice>
         </div>
       )}
