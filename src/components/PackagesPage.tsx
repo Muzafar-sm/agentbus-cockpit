@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { policyParts } from '../data/apiKeys';
 import { CatalogPackage, Need, needsOf } from '../data/packages';
 import { useHash } from '../page';
-import { DataSource } from '../types';
+import { DataSource, SavedAgent } from '../types';
 import { formatWhen } from '../utils/format';
 import type { FootProps } from './ColumnFoot';
 import { Button } from './Controls';
@@ -26,7 +26,14 @@ const HEADINGS = { agent: 'Agents', integration: 'Integrations' };
 const COLUMNS = { agent: ['Version', 'Its key may', 'Its key may not'], integration: ['Version'] };
 const keyOf = (p: CatalogPackage) => `${p.kind}/${p.package}`;
 
-export const PackagesPage: React.FC<FootProps & { source: Source }> = ({ source, ...foot }) => {
+export const PackagesPage: React.FC<
+  FootProps & {
+    source: Source;
+    // The agent Add made: what the person should know of it, such as what its
+    // key may do, is told on any page.
+    onAgent: (a: SavedAgent) => void;
+  }
+> = ({ source, onAgent, ...foot }) => {
   const kind = useHash()[0] === '#integrations' ? 'integration' : 'agent';
   const read = useCallback(async () => {
     const api = await source.integrations?.();
@@ -70,7 +77,7 @@ export const PackagesPage: React.FC<FootProps & { source: Source }> = ({ source,
     setRefused(null);
     try {
       if (p.kind === 'integration') await value.api.add(p.package);
-      else await source.createAgent!({ from: { package: p.package } });
+      else onAgent(await source.createAgent!({ from: { package: p.package } }));
       // Held until the list says so: a second press would add another.
       if (alive.current) await reload();
     } catch (e) {

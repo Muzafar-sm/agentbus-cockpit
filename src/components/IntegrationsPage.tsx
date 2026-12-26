@@ -161,6 +161,7 @@ export const IntegrationsPage: React.FC<
 
 const KIND_WORDS: [string, string][] = [
   ['tool:read', 'Reads'],
+  ['tool:write', 'Writes'],
   ['tool:send', 'Sends'],
   ['tool:delete', 'Deletes'],
 ];

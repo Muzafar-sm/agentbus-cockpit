@@ -1,8 +1,8 @@
 // The cockpit's pages, each at its own address: the cockpit at /, one page per
 // kind (/agents, /apps, /machines, /keys, /models, /tokens, /integrations, /packages),
-// the map of every session and what it asked at /map, and the settings at
-// /settings, each settings tab at its own hash (/settings#limits). A page is
-// the path, so Back, reload and a bookmark all work; vite serves index.html
+// the map of every session and what it asked at /map, and the cockpit's own
+// settings at /settings. A key's own address is /keys#<its id>. A page is the
+// path, so Back, reload and a bookmark all work; vite serves index.html
 // for each.
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 
@@ -65,17 +65,6 @@ export function useHash(): [string, (hash: string) => void] {
   return [hash, set];
 }
 
-// The Settings tabs, in order; each is its own address, /settings#<tab>.
-export const SETTINGS_TABS = ['apply', 'limits', 'context', 'sandbox', 'advanced'] as const;
-export type SettingsTab = (typeof SETTINGS_TABS)[number];
-
-// tabOf is the Settings tab a hash names; none, or a name not known, is
-// the first tab.
-export function tabOf(hash: string): SettingsTab {
-  const t = hash.replace(/^#/, '');
-  return (SETTINGS_TABS as readonly string[]).includes(t) ? (t as SettingsTab) : SETTINGS_TABS[0];
-}
-
 // pageOf is the page at path; any other path is the cockpit.
 export function pageOf(path: string): Page {
   const p = path.replace(/\/+$/, '');
@@ -125,7 +114,7 @@ export function usePage(): [Page, (to: Page, hash?: string) => void] {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-  // hash, such as '#limits', opens a Settings tab; a page already on
+  // hash, such as '#key_…', names one thing on the page; a page already on
   // screen hears it as a hashchange.
   const go = useCallback((to: Page, hash?: string) => {
     const move = () => {

@@ -20,12 +20,9 @@ interface PageFrameProps extends FootProps {
   current: Page;
   // The sub-panel on screen, when it is not the page itself.
   at?: Place;
-  // subtitle is a small, muted note just above the column foot, such as when the settings
-  // last changed.
-  subtitle?: React.ReactNode;
-  // The sub-panels, when the page keeps its own (Machines, Settings): main then
-  // brings its own header. Else they are the panel's (PANELS), and main is the
-  // open one's list, under its title.
+  // The sub-panels, when the page keeps its own (Machines): main then brings its
+  // own header. Else they are the panel's (PANELS), and main is the open one's
+  // list, under its title.
   list?: SubPanel[];
   // Beside the title, such as "+ New".
   action?: React.ReactNode;
@@ -55,7 +52,6 @@ export const PageFrame: React.FC<PageFrameProps> = ({
   title,
   current,
   at = current,
-  subtitle,
   list,
   action,
   main,
@@ -84,7 +80,6 @@ export const PageFrame: React.FC<PageFrameProps> = ({
       <div className="colbody">
         <SubPanels of={subs} />
       </div>
-      {subtitle && <p className="pg-foot-note">{subtitle}</p>}
       <ColumnFoot {...foot} current={current} />
     </aside>
     <main className={`pg-main${side ? '' : ' wide'}`}>

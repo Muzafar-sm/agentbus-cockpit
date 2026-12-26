@@ -34,7 +34,7 @@ const RUNNER_WHY = 'a runner lacks browseros. Install it from its site.';
 const FORBID = [{ action: 'delete' }, { action: 'applyWorkspace' }];
 
 const TOOLS = [
-  { name: 'create_pull_request', kind: 'tool:send' },
+  { name: 'create_pull_request', kind: 'tool:write' },
   { name: 'get_commit', kind: 'tool:read' },
   { name: 'get_job_logs', kind: 'tool:read' },
 ];
@@ -426,12 +426,29 @@ describe('Integrations', () => {
     expect(wrong(card(c))).toBeUndefined();
     await press(card(c));
     expect(tools(c)).toContain('Readsget_commit');
+    expect(tools(c)).toContain('Writescreate_pull_request');
     expect(tools(c)).toContain('Not offeredget_job_logs');
     expect(c.querySelector('.info-panel h2 ~ .kvs code')?.textContent).toBe('$AGENTBUS_URL/api/v0/integrations/github/git/<owner>/<repo>.git');
     const puts = s.log.filter((r) => r.method === 'PUT');
     expect(puts.map((r) => r.body)).toEqual([{ value: BAD }, { value: GOOD }]);
     expect([puts[0].headers['If-None-Match'], puts[1].headers['If-Match']]).toEqual(['*', '"v1"']);
     expect(document.documentElement.outerHTML).not.toContain('github_pat_FAKE');
+  });
+
+  it('how to make a token closes once the token is set, and the row opens and closes as any row', async () => {
+    const s = service();
+    s.kept = true;
+    s.knows = true;
+    const c = await open('/tokens');
+    await press(token(c)!.querySelector('.need .act-info'));
+    expect(c.querySelector('.info-panel')).not.toBeNull();
+    await setToken(c, GOOD);
+    expect(wrong(token(c))).toBeUndefined();
+    expect(c.querySelector('.info-panel')).toBeNull();
+    await press(token(c));
+    expect(c.querySelector('.info-panel')).not.toBeNull();
+    await press(token(c));
+    expect(c.querySelector('.info-panel')).toBeNull();
   });
 
   it('its token alone can be removed, after asking, and the integration stays', async () => {
@@ -464,6 +481,21 @@ describe('Integrations', () => {
     s.secret = { version: 'v1', value: GOOD };
     c = await open('/tokens');
     expect(wrong(token(c))).toBe('It cannot be used. Set it again.');
+  });
+
+  it('its token changed elsewhere: Remove works on the second press, with the version read since', async () => {
+    const s = service();
+    s.kept = true;
+    s.secret = { version: 'v1', value: GOOD };
+    const c = await open('/tokens');
+    await click(token(c)!.querySelector('.act-remove'));
+    s.secret = { version: 'v2', value: GOOD };
+    s.fail['DELETE /api/v0/secrets/integration/github'] = { status: 412, error: 'version changed' };
+    await press(c.querySelector('.key-remove-ask .confirm-go'));
+    delete s.fail['DELETE /api/v0/secrets/integration/github'];
+    await press(c.querySelector('.key-remove-ask .confirm-go'));
+    expect(s.log.filter((r) => r.method === 'DELETE').map((r) => r.headers['If-Match'])).toEqual(['"v1"', '"v2"']);
+    expect(c.querySelector('.key-remove-ask')).toBeNull();
   });
 
   it('one removed elsewhere meanwhile: the token is refused in the service\'s words, and asks nothing', async () => {
