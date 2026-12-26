@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { COPIED_MS, CopyButton, TickIcon } from './Icons';
 
 // A small markdown renderer for an agent's reply in the chat. It reads the
@@ -429,8 +429,9 @@ export function localPath(url: string): string | undefined {
     // Not percent-encoded as it should be: keep it as written.
   }
   // A click can copy this. A line break in it ("x%0A") would run a command
-  // when pasted in a terminal, so control characters are dropped.
-  return p.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '') || undefined;
+  // when pasted in a terminal, and a format character (U+202E, U+200B) makes
+  // the path shown differ from the one pasted, so both are dropped.
+  return p.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '') || undefined;
 }
 
 // A local path as the chat shows it: relative to the session's copy or the
@@ -458,11 +459,11 @@ export function fileKey(path: string, base: FileBase): string {
 
 // What a click on a local file reports. `path` is the destination after a
 // file: URL and percent-decoding. `full` is the tooltip, line included.
-// `onCopied` is told when the click ended in a copy: the link says so.
+// `onCopy` is told how a copy went, when the click ended in one.
 export interface FileClick {
   path: string;
   full: string;
-  onCopied?: () => void;
+  onCopy?: (ok: boolean) => void;
 }
 
 // Writes text to the clipboard. Returns whether the write succeeded (or a
@@ -489,38 +490,46 @@ export function copyText(text: string): boolean | Promise<boolean> {
 // click copies the full path.
 const FileOpenContext = createContext<((file: FileClick) => void) | undefined>(undefined);
 
-// A link to a local file: its words, then its path, quietly. It is not a
+// A link to a local file: its words, then its path. It is not a
 // browser link; the full path shows on hover. A click tells the turn, or
 // copies the path when no turn is listening, and does not also select the
 // turn under it.
 function FileLink({ path, label, children }: { path: string; label: string; children: React.ReactNode }) {
   const { rel, full } = fileRef(path, useContext(FileBaseContext));
   const open = useContext(FileOpenContext);
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<{ ok: boolean } | null>(null);
   useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), COPIED_MS);
+    if (!copy) return;
+    const t = setTimeout(() => setCopy(null), COPIED_MS);
     return () => clearTimeout(t);
-  }, [copied]);
+  }, [copy]);
+  const clicks = useRef(0);
   const said = unescapeParens(label.trim());
   const noPath = said === rel || said === full || said === '';
   const onClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    if (open) open({ path, full, onCopied: () => setCopied(true) });
-    else void Promise.resolve(copyText(full)).then(setCopied);
+    // Only the last click's copy is said: an older answer may land after it.
+    const mine = ++clicks.current;
+    const onCopy = (ok: boolean) => {
+      if (mine === clicks.current) setCopy({ ok });
+    };
+    if (open) open({ path, full, onCopy });
+    else void Promise.resolve(copyText(full)).then(onCopy);
   };
   return (
-    <button type="button" className="md-file" title={full} onClick={onClick}>
-      {noPath ? <code dir="ltr">{rel}</code> : children}
-      {!noPath && (
-        <>
-          {' '}
-          <code dir="ltr" className="md-file-path">{rel}</code>
-        </>
-      )}
-      {copied && <span role="status" className="md-file-path"> Copied</span>}
-    </button>
+    <>
+      <button type="button" className="md-file lnk" title={full} onClick={onClick}>
+        {noPath ? <code dir="ltr">{rel}</code> : children}
+        {!noPath && (
+          <>
+            {' '}
+            <code dir="ltr" className="md-file-path">{rel}</code>
+          </>
+        )}
+      </button>
+      {copy && <span role="status" className={copy.ok ? 'dim' : 'bad'}> {copy.ok ? 'Copied' : 'Copy failed'}</span>}
+    </>
   );
 }
 

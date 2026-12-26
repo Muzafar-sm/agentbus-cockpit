@@ -12,7 +12,6 @@ import { MapPage } from './components/MapPage';
 import { useRunners } from './components/RunnersList';
 import { usePage, type Nav, type Page } from './page';
 import { Loading, Notice, OpenKey } from './components/Notice';
-import { Button } from './components/Controls';
 import { UnsentCards } from './components/UnsentCards';
 import { NextStep as NextStepHint } from './components/NextStep';
 import { nextStep } from './data/nextStep';
@@ -1331,25 +1330,8 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
     link: string;
     nav: number;
   } | null>(null);
-  // A path copy the clipboard refused: its path for selection and a Copy action.
-  // One that worked is said by the link itself. copySeq ties an async answer to
-  // its attempt, so an older one cannot replace a newer one's.
-  const [copyFailed, setCopyFailed] = useState<FileClick | null>(null);
-  const copySeq = useRef(0);
-  const copyPath = (file: FileClick) => {
-    const mine = ++copySeq.current;
-    const result = copyText(file.full);
-    const apply = (ok: boolean) => {
-      if (mine !== copySeq.current) return;
-      setCopyFailed(ok ? null : file);
-      if (ok) file.onCopied?.();
-    };
-    if (typeof result === 'boolean') {
-      apply(result);
-      return;
-    }
-    void result.then(apply);
-  };
+  // Copies a file's path; the link clicked says how it went.
+  const copyPath = (file: FileClick) => void Promise.resolve(copyText(file.full)).then(file.onCopy);
   const turnPanelRev = (turnId: string | null | undefined) => (turnId ? (turnRev[turnId] ?? 0) + reloadKey : 0);
   useEffect(() => {
     setFileError((cur) => {
@@ -2715,20 +2697,6 @@ const Screens: React.FC<AppProps & { page: Page; goPage: (to: Page, hash?: strin
           </div>
           {offers}
         </main>
-      )}
-
-      {copyFailed && (
-        <div className="copy-failed" role="status">
-          <Notice kind="error">
-            Copy failed <code>{copyFailed.full}</code>{' '}
-            <Button kind="secondary" small onClick={() => copyPath(copyFailed)}>
-              Copy
-            </Button>{' '}
-            <Button kind="quiet" small onClick={() => setCopyFailed(null)}>
-              Dismiss
-            </Button>
-          </Notice>
-        </div>
       )}
 
       {/* Between 900 and 1200px the panel lies over the chat: a scrim covers
